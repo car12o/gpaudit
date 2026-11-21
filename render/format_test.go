@@ -25,6 +25,13 @@ func TestNumber(t *testing.T) {
 	}
 }
 
+func TestPath(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, "/a/b c/é.jpg", render.Path("/a/b c/é.jpg"))
+	assert.Equal(t, `"/a/line\nbreak.jpg"`, render.Path("/a/line\nbreak.jpg"))
+	assert.Equal(t, `"/a/\xff.jpg"`, render.Path("/a/\xff.jpg"))
+}
+
 func TestSize(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

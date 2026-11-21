@@ -1,0 +1,19 @@
+ROOT
+new                   1
+changed               0
+unchanged             0
+removed               0
+
+photos                1
+videos                0
+without capture time  0
+
+other files           1
+unidentified          2
+unsupported names     0
+
+Unidentified files, not indexed:
+  "ROOT/line\nbreak.bad"
+  ROOT/weird.bad
+
+next: gpaudit db info

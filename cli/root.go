@@ -11,6 +11,7 @@ import (
 
 	"github.com/car12o/gpaudit/config"
 	"github.com/car12o/gpaudit/render"
+	"github.com/car12o/gpaudit/scan"
 )
 
 // Env is what one run of the command line takes from its process.
@@ -22,11 +23,16 @@ type Env struct {
 	StdoutTerm render.Terminal // what standard output is
 	StderrTerm render.Terminal // what standard error is
 	Config     config.Config
+	Reader     scan.MetadataReader
 }
 
 // Run executes the command line in env.Args.
 func Run(ctx context.Context, env Env) error {
-	a := &app{env: env, out: render.NewPrinter(env.Stdout, env.StdoutTerm)}
+	a := &app{
+		env:    env,
+		out:    render.NewPrinter(env.Stdout, env.StdoutTerm),
+		errOut: render.NewPrinter(env.Stderr, env.StderrTerm),
+	}
 	root := a.rootCommand()
 	root.SetArgs(env.Args)
 	if err := root.ExecuteContext(ctx); err != nil {
@@ -37,9 +43,10 @@ func Run(ctx context.Context, env Env) error {
 
 // app is one run of the command line.
 type app struct {
-	env   Env
-	out   *render.Printer // standard output
-	flags globalFlags
+	env    Env
+	out    *render.Printer // standard output
+	errOut *render.Printer // standard error
+	flags  globalFlags
 }
 
 // globalFlags holds the flags every command accepts.
@@ -61,9 +68,10 @@ func (a *app) rootCommand() *cobra.Command {
 	}
 	root.SetIn(a.env.Stdin)
 	root.SetOut(a.out)
-	root.SetErr(render.NewPrinter(a.env.Stderr, a.env.StderrTerm))
+	root.SetErr(a.errOut)
 	root.SetUsageTemplate(render.UsageTemplate(root.UsageTemplate()))
 	root.PersistentFlags().StringVar(&a.flags.db, "db", "", "database `FILE` to use instead of the configured one")
+	root.AddCommand(a.scanCommand())
 	return root
 }
 

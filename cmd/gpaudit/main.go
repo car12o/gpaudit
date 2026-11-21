@@ -11,6 +11,7 @@ import (
 
 	"github.com/car12o/gpaudit/cli"
 	"github.com/car12o/gpaudit/config"
+	"github.com/car12o/gpaudit/media"
 	"github.com/car12o/gpaudit/render"
 )
 
@@ -39,6 +40,7 @@ func run(ctx context.Context, environ []string, stderr render.Terminal) error {
 		StdoutTerm: render.Terminal{IsTTY: isTerminal(os.Stdout), Environ: environ},
 		StderrTerm: stderr,
 		Config:     cfg,
+		Reader:     media.Exiftool{},
 	})
 }
 
