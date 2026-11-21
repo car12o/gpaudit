@@ -18,6 +18,7 @@ import (
 type Env struct {
 	Args       []string
 	Stdin      io.Reader
+	StdinTTY   bool // standard input is a terminal, so a question can be answered
 	Stdout     io.Writer
 	Stderr     io.Writer
 	StdoutTerm render.Terminal // what standard output is
@@ -71,7 +72,7 @@ func (a *app) rootCommand() *cobra.Command {
 	root.SetErr(a.errOut)
 	root.SetUsageTemplate(render.UsageTemplate(root.UsageTemplate()))
 	root.PersistentFlags().StringVar(&a.flags.db, "db", "", "database `FILE` to use instead of the configured one")
-	root.AddCommand(a.scanCommand())
+	root.AddCommand(a.scanCommand(), a.dbCommand())
 	return root
 }
 

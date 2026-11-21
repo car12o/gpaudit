@@ -24,7 +24,7 @@ func (a *app) scanCommand() *cobra.Command {
 }
 
 func (a *app) scan(ctx context.Context, dirs []string) (err error) {
-	db, err := a.openIndex(ctx)
+	db, _, err := a.openIndex(ctx)
 	if err != nil {
 		return err
 	}

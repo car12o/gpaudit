@@ -3,6 +3,7 @@ package cli_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"flag"
 	"os"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/car12o/gpaudit/cli"
+	"github.com/car12o/gpaudit/config"
 	"github.com/car12o/gpaudit/index"
 	"github.com/car12o/gpaudit/media"
 )
@@ -71,37 +73,88 @@ func tree(t *testing.T, files ...string) string {
 	return dir
 }
 
-// gpaudit runs one command line against the database at db.
+// gpaudit runs command lines against one database: the --db file, or, when
+// configured, the location the config file or the default names.
 type gpaudit struct {
-	t      *testing.T
-	db     string
-	reader *fakeReader
-	stdin  string
+	t          *testing.T
+	db         string // --db file; "" when configured
+	reader     *fakeReader
+	stdin      string
+	stdinTTY   bool
+	configured bool
+	configDir  string // directory of the config file; "" unless configured
 }
 
+// newGpaudit runs every command line with --db and a temporary database.
 func newGpaudit(t *testing.T) *gpaudit {
 	t.Helper()
 	return &gpaudit{t: t, db: filepath.Join(t.TempDir(), "gpaudit.db"), reader: &fakeReader{}}
 }
 
-// run executes args with --db and returns standard output, standard error and the error.
+// newConfigured runs every command line without --db, with the XDG
+// directories in a temporary home. Its tests cannot run in parallel.
+func newConfigured(t *testing.T) *gpaudit {
+	t.Helper()
+	home := t.TempDir()
+	configHome := filepath.Join(home, "config")
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", configHome)
+	t.Setenv("XDG_DATA_HOME", filepath.Join(home, "data"))
+	return &gpaudit{t: t, reader: &fakeReader{}, configured: true, configDir: filepath.Join(configHome, "gpaudit")}
+}
+
+// configFile returns the contents of the config file, or "" when there is none.
+func (g *gpaudit) configFile() string {
+	g.t.Helper()
+	b, err := os.ReadFile(filepath.Join(g.configDir, "config.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return ""
+	}
+	require.NoError(g.t, err)
+	return string(b)
+}
+
+// run executes args and returns standard output, standard error and the error.
+// A configured gpaudit loads the config file afresh, as each process does.
 func (g *gpaudit) run(args ...string) (stdout, stderr string, err error) {
 	g.t.Helper()
+	var cfg config.Config
+	if g.configured {
+		cfg, err = config.Load()
+		require.NoError(g.t, err)
+	} else {
+		args = slices.Concat([]string{"--db", g.db}, args)
+	}
 	var out, errOut bytes.Buffer
 	err = cli.Run(g.t.Context(), cli.Env{
-		Args:   slices.Concat([]string{"--db", g.db}, args),
-		Stdin:  strings.NewReader(g.stdin),
-		Stdout: &out,
-		Stderr: &errOut,
-		Reader: g.reader,
+		Args:     args,
+		Stdin:    strings.NewReader(g.stdin),
+		StdinTTY: g.stdinTTY,
+		Stdout:   &out,
+		Stderr:   &errOut,
+		Config:   cfg,
+		Reader:   g.reader,
 	})
 	return out.String(), errOut.String(), err
+}
+
+// path returns the location of the database.
+func (g *gpaudit) path() string {
+	g.t.Helper()
+	if !g.configured {
+		return g.db
+	}
+	cfg, err := config.Load()
+	require.NoError(g.t, err)
+	loc, err := cfg.Location("")
+	require.NoError(g.t, err)
+	return loc.Path
 }
 
 // roots returns the registered roots of the database.
 func (g *gpaudit) roots() []index.Root {
 	g.t.Helper()
-	db, err := index.Open(g.t.Context(), g.db)
+	db, err := index.Open(g.t.Context(), g.path())
 	require.NoError(g.t, err)
 	defer func() { assert.NoError(g.t, db.Close()) }()
 	roots, err := db.Roots(g.t.Context())

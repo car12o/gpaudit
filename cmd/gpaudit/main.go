@@ -35,6 +35,7 @@ func run(ctx context.Context, environ []string, stderr render.Terminal) error {
 	return cli.Run(ctx, cli.Env{
 		Args:       os.Args[1:],
 		Stdin:      os.Stdin,
+		StdinTTY:   isTerminal(os.Stdin),
 		Stdout:     os.Stdout,
 		Stderr:     os.Stderr,
 		StdoutTerm: render.Terminal{IsTTY: isTerminal(os.Stdout), Environ: environ},
