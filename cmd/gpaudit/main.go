@@ -9,6 +9,7 @@ import (
 	"syscall"
 
 	"github.com/car12o/gpaudit/cli"
+	"github.com/car12o/gpaudit/config"
 )
 
 func main() {
@@ -22,10 +23,15 @@ func main() {
 }
 
 func run(ctx context.Context) error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
 	return cli.Run(ctx, cli.Env{
 		Args:   os.Args[1:],
 		Stdin:  os.Stdin,
 		Stdout: os.Stdout,
 		Stderr: os.Stderr,
+		Config: cfg,
 	})
 }

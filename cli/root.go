@@ -8,6 +8,8 @@ import (
 	"runtime/debug"
 
 	"github.com/spf13/cobra"
+
+	"github.com/car12o/gpaudit/config"
 )
 
 // Env is what one run of the command line takes from its process.
@@ -16,6 +18,7 @@ type Env struct {
 	Stdin  io.Reader
 	Stdout io.Writer
 	Stderr io.Writer
+	Config config.Config
 }
 
 // Run executes the command line in env.Args.
