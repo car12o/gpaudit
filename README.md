@@ -1,0 +1,141 @@
+# gpaudit
+
+`gpaudit` finds which local photos and videos are not yet in Google Photos.
+
+Google Photos' Storage saver re-encodes every upload, so a local file and its stored copy share neither bytes, size nor hash. Since 31 March 2025 the Google Photos Library API only returns media an app uploaded itself, so tools such as `rclone` and `gphotos-sync` can no longer list a library. What remains is to compare local files against Google Takeout exports by the capture metadata embedded in each file, which needs an index of the local files that survives between exports.
+
+This release builds and maintains that local index. Comparing it against a Takeout export is not implemented yet.
+
+## Prerequisites
+
+- [ExifTool](https://exiftool.org) 12.26 or later on `PATH`. gpaudit runs it to read each file's type and capture metadata. Check it with:
+
+  ```console
+  $ exiftool -ver
+  13.55
+  ```
+
+- Go 1.27 or later, to build gpaudit.
+
+## Install
+
+From a checkout of this repository:
+
+```console
+$ go install ./cmd/gpaudit
+```
+
+The binary lands in `$(go env GOBIN)`, or `$(go env GOPATH)/bin` when `GOBIN` is unset; that directory must be on your `PATH`.
+
+## Index local media with `scan`
+
+`gpaudit scan DIR...` indexes the photos and videos under each directory and registers it as a root. The examples below were run with the home directory `/home/you`.
+
+```console
+$ gpaudit scan ~/Pictures/Phone
+/home/you/Pictures/Phone
+new                   4
+changed               0
+unchanged             0
+removed               0
+
+photos                3
+videos                1
+without capture time  1
+
+other files           1
+unidentified          1
+unsupported names     0
+
+Unidentified files, not indexed:
+  /home/you/Pictures/Phone/broken.jpg
+
+next: gpaudit db info
+```
+
+- **What is media.** A file is a photo or a video when ExifTool reports an `image/*` or `video/*` MIME type, whatever its extension. A file of any other known type, such as a text file, is counted as *other*. A file ExifTool cannot identify, such as an empty or damaged JPEG, is counted and listed as *unidentified* and is never indexed: check it by hand.
+- **What is skipped.** Hidden directories (such as `.thumbnails` or a trash folder), extracted Takeout exports (a directory named `Takeout` that holds `Google Photos`), and symbolic links. Files with *unsupported names* are listed and skipped: names that are not valid UTF-8, and names that contain a line break together with `$` or `@`, which ExifTool cannot be given.
+- **Capture time.** For a photo it is `DateTimeOriginal`, else `CreateDate`; for a video, `CreateDate`, else `DateTimeOriginal`. *Without capture time* counts the files that carry neither.
+- **Rescans are cheap.** A file is read again only when its size or modification time changed. Running `gpaudit scan` with no directory rescans every registered root; files deleted from disk leave the index.
+- **Roots do not overlap.** A directory inside or containing a registered root is refused, and so is one inside a Takeout export. Another spelling of a registered root, such as a relative path or one with a trailing slash, rescans it.
+- **Failures change nothing.** If a directory cannot be read, ExifTool fails, or a registered root turns up empty while the index holds files for it (as when its drive is not mounted), that root's index is left as it was, the other roots are still scanned, and the command exits with status 1.
+
+## Manage the database with `db`
+
+`gpaudit db info` shows where the database is, how large it is and what each root holds:
+
+```console
+$ gpaudit db info
+database  /home/you/.local/share/gpaudit/gpaudit.db (default)
+size      32.0 KiB
+
+ROOT                       PHOTOS  VIDEOS  UNDATED  SCANNED
+/home/you/Pictures/Camera       2       0        0  2026-11-21 22:00
+/home/you/Pictures/Phone        3       1        1  2026-11-21 22:00
+```
+
+`gpaudit db move PATH` moves the database to `PATH`, or into it when `PATH` is a directory, and uses it there from then on:
+
+```console
+$ gpaudit db move ~/Documents
+Moved the database to /home/you/Documents/gpaudit.db
+next: gpaudit db info
+```
+
+`gpaudit db forget root DIR` removes a root and its files from the index. `DIR` need not exist any more:
+
+```console
+$ gpaudit db forget root ~/Pictures/Camera
+Forget /home/you/Pictures/Camera and its 2 indexed files? [y/N] y
+Forgot /home/you/Pictures/Camera and its 2 files
+```
+
+`gpaudit db reset` replaces the database with an empty one. It works even on a database written by a newer gpaudit, which this version otherwise refuses to open. The index can be rebuilt from disk with `gpaudit scan DIR...`.
+
+```console
+$ gpaudit db reset --yes
+Reset the database at /home/you/Documents/gpaudit.db
+next: gpaudit scan DIR...
+```
+
+`db forget root` and `db reset` ask before changing anything. `--yes` skips the question; without a terminal to ask on, they refuse unless `--yes` is given.
+
+**Do not run `db move` or `db reset` while another gpaudit command is running.** A scan that finishes after the move copied the database, or after the reset removed it, is lost.
+
+## Where state lives
+
+- The database is the file `--db FILE` names; else the location `db move` saved in `$XDG_CONFIG_HOME/gpaudit/config.json` (`~/.config/gpaudit/config.json`); else `$XDG_DATA_HOME/gpaudit/gpaudit.db` (`~/.local/share/gpaudit/gpaudit.db`).
+
+  ```console
+  $ gpaudit --db ~/trial.db scan ~/Pictures/Camera
+  ```
+
+- gpaudit creates a missing database only at the default location or where `--db` names it. If the database saved in `config.json` is missing, for example because its drive is not mounted, gpaudit stops with an error rather than start an empty one there.
+- gpaudit never writes inside a scanned directory.
+
+## Output
+
+Colors and bold text are used only when the output is a terminal and `NO_COLOR` is not set; piped output is plain text. The progress line while metadata is read goes to standard error, and only to a terminal.
+
+## Development
+
+```console
+$ go generate ./...
+$ go vet ./...
+$ go test -race ./...
+$ go test -race -tags=integration ./media/...
+$ golangci-lint run
+$ go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+```
+
+`go generate` rewrites the `stringer` output; the integration tests run the real `exiftool`.
+
+## Versioning
+
+Versions follow [Semantic Versioning](https://semver.org) from `v0.1.0`. While the major version is 0, a breaking change to commands or output is called out in the changelog below and in the release tag's message.
+
+## Changelog
+
+### Unreleased
+
+- `scan` indexes local photos and videos; `db info`, `db move`, `db forget root` and `db reset` manage the database.
