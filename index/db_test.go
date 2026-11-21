@@ -130,6 +130,14 @@ func TestDB_Apply(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []index.Root{{Path: "/r", ScannedAt: rescanned, Photos: 1}}, roots)
 
+	undated := media.File{Path: "/r/c.mp4", Metadata: media.Metadata{Kind: media.KindVideo}}
+	require.NoError(t, db.Apply(ctx, index.Scan{Root: "/r", ScannedAt: rescanned, Put: []media.File{undated}}))
+	root, err := db.Root(ctx, "/r")
+	require.NoError(t, err)
+	assert.Equal(t, index.Root{Path: "/r", ScannedAt: rescanned, Photos: 1, Videos: 1, Undated: 1}, root)
+	_, err = db.Root(ctx, "/other")
+	assert.ErrorIs(t, err, index.ErrUnknownRoot)
+
 	unknown, err := db.Files(ctx, "/other")
 	require.NoError(t, err)
 	assert.Empty(t, unknown)

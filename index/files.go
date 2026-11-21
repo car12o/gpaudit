@@ -33,6 +33,7 @@ type Root struct {
 	ScannedAt time.Time
 	Photos    int
 	Videos    int
+	Undated   int // photos and videos with no capture time
 }
 
 // ErrUnknownRoot reports a root that is not registered.
@@ -155,16 +156,41 @@ func nullable[T comparable](v T) sql.Null[T] {
 	return sql.Null[T]{V: v, Valid: v != zero}
 }
 
+// selectRoots selects each root with its counts; a query appends its
+// WHERE, GROUP BY and ORDER BY clauses.
+const selectRoots = `
+	SELECT r.path, r.scanned_at,
+		COALESCE(SUM(f.kind = 'photo'), 0),
+		COALESCE(SUM(f.kind = 'video'), 0),
+		COALESCE(SUM(f.id IS NOT NULL AND f.taken IS NULL), 0)
+	FROM root r LEFT JOIN local_file f ON f.root_id = r.id`
+
 // Roots returns the registered roots in path order, with their file counts.
 func (db *DB) Roots(ctx context.Context) ([]Root, error) {
-	rows, err := db.sql.QueryContext(ctx, `
-		SELECT r.path, r.scanned_at,
-			COALESCE(SUM(f.kind = 'photo'), 0), COALESCE(SUM(f.kind = 'video'), 0)
-		FROM root r LEFT JOIN local_file f ON f.root_id = r.id
-		GROUP BY r.id
-		ORDER BY r.path`)
+	roots, err := db.queryRoots(ctx, selectRoots+` GROUP BY r.id ORDER BY r.path`)
 	if err != nil {
 		return nil, fmt.Errorf("list roots: %w", err)
+	}
+	return roots, nil
+}
+
+// Root returns the root registered at path with its file counts. It fails
+// with [ErrUnknownRoot] when no root is registered there.
+func (db *DB) Root(ctx context.Context, path string) (Root, error) {
+	roots, err := db.queryRoots(ctx, selectRoots+` WHERE r.path = ? GROUP BY r.id`, path)
+	if err != nil {
+		return Root{}, fmt.Errorf("root %s: %w", path, err)
+	}
+	if len(roots) == 0 {
+		return Root{}, fmt.Errorf("root %s: %w", path, ErrUnknownRoot)
+	}
+	return roots[0], nil
+}
+
+func (db *DB) queryRoots(ctx context.Context, query string, args ...any) ([]Root, error) {
+	rows, err := db.sql.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
 	var roots []Root
@@ -173,18 +199,15 @@ func (db *DB) Roots(ctx context.Context) ([]Root, error) {
 			r         Root
 			scannedAt string
 		)
-		if err := rows.Scan(&r.Path, &scannedAt, &r.Photos, &r.Videos); err != nil {
-			return nil, fmt.Errorf("list roots: %w", err)
+		if err := rows.Scan(&r.Path, &scannedAt, &r.Photos, &r.Videos, &r.Undated); err != nil {
+			return nil, err
 		}
 		if r.ScannedAt, err = time.Parse(time.RFC3339, scannedAt); err != nil {
-			return nil, fmt.Errorf("list roots: scan time of %s: %w", r.Path, err)
+			return nil, fmt.Errorf("scan time of %s: %w", r.Path, err)
 		}
 		roots = append(roots, r)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("list roots: %w", err)
-	}
-	return roots, nil
+	return roots, rows.Err()
 }
 
 // ForgetRoot removes the root at path and every file indexed under it, and
