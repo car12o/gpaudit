@@ -10,22 +10,36 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/car12o/gpaudit/config"
+	"github.com/car12o/gpaudit/render"
 )
 
 // Env is what one run of the command line takes from its process.
 type Env struct {
-	Args   []string
-	Stdin  io.Reader
-	Stdout io.Writer
-	Stderr io.Writer
-	Config config.Config
+	Args       []string
+	Stdin      io.Reader
+	Stdout     io.Writer
+	Stderr     io.Writer
+	StdoutTerm render.Terminal // what standard output is
+	StderrTerm render.Terminal // what standard error is
+	Config     config.Config
 }
 
 // Run executes the command line in env.Args.
 func Run(ctx context.Context, env Env) error {
-	root := newRoot(env)
+	a := &app{env: env, out: render.NewPrinter(env.Stdout, env.StdoutTerm)}
+	root := a.rootCommand()
 	root.SetArgs(env.Args)
-	return root.ExecuteContext(ctx)
+	if err := root.ExecuteContext(ctx); err != nil {
+		return err
+	}
+	return a.out.Err()
+}
+
+// app is one run of the command line.
+type app struct {
+	env   Env
+	out   *render.Printer // standard output
+	flags globalFlags
 }
 
 // globalFlags holds the flags every command accepts.
@@ -33,8 +47,7 @@ type globalFlags struct {
 	db string
 }
 
-func newRoot(env Env) *cobra.Command {
-	var flags globalFlags
+func (a *app) rootCommand() *cobra.Command {
 	root := &cobra.Command{
 		Use:           "gpaudit",
 		Short:         "Find local photos and videos that are not yet in Google Photos",
@@ -46,10 +59,11 @@ func newRoot(env Env) *cobra.Command {
 			return cmd.Help()
 		},
 	}
-	root.SetIn(env.Stdin)
-	root.SetOut(env.Stdout)
-	root.SetErr(env.Stderr)
-	root.PersistentFlags().StringVar(&flags.db, "db", "", "database `FILE` to use instead of the configured one")
+	root.SetIn(a.env.Stdin)
+	root.SetOut(a.out)
+	root.SetErr(render.NewPrinter(a.env.Stderr, a.env.StderrTerm))
+	root.SetUsageTemplate(render.UsageTemplate(root.UsageTemplate()))
+	root.PersistentFlags().StringVar(&a.flags.db, "db", "", "database `FILE` to use instead of the configured one")
 	return root
 }
 

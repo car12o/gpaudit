@@ -3,35 +3,45 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"os/signal"
 	"syscall"
 
+	"golang.org/x/term"
+
 	"github.com/car12o/gpaudit/cli"
 	"github.com/car12o/gpaudit/config"
+	"github.com/car12o/gpaudit/render"
 )
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	err := run(ctx)
+	environ := os.Environ()
+	stderr := render.Terminal{IsTTY: isTerminal(os.Stderr), Environ: environ}
+	err := run(ctx, environ, stderr)
 	stop()
 	if err != nil {
-		_, _ = fmt.Fprintf(os.Stderr, "gpaudit: %v\n", err) // nothing is left to report a failed write to
+		render.NewPrinter(os.Stderr, stderr).Println(render.Bad.Render("gpaudit:"), err)
 		os.Exit(1)
 	}
 }
 
-func run(ctx context.Context) error {
+func run(ctx context.Context, environ []string, stderr render.Terminal) error {
 	cfg, err := config.Load()
 	if err != nil {
 		return err
 	}
 	return cli.Run(ctx, cli.Env{
-		Args:   os.Args[1:],
-		Stdin:  os.Stdin,
-		Stdout: os.Stdout,
-		Stderr: os.Stderr,
-		Config: cfg,
+		Args:       os.Args[1:],
+		Stdin:      os.Stdin,
+		Stdout:     os.Stdout,
+		Stderr:     os.Stderr,
+		StdoutTerm: render.Terminal{IsTTY: isTerminal(os.Stdout), Environ: environ},
+		StderrTerm: stderr,
+		Config:     cfg,
 	})
+}
+
+func isTerminal(f *os.File) bool {
+	return term.IsTerminal(int(f.Fd()))
 }
