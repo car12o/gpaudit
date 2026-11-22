@@ -127,7 +127,7 @@ func TestExiftool_Read_refusals(t *testing.T) {
 				t.Setenv("PATH", t.TempDir())
 			}
 			_, err := media.Exiftool{}.Read(tt.ctx, tt.paths)
-			assert.ErrorContains(t, err, tt.wantErr)
+			require.ErrorContains(t, err, tt.wantErr)
 			assert.NoFileExists(t, calls)
 		})
 	}

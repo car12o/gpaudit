@@ -19,7 +19,7 @@ func TestCopy(t *testing.T) {
 	db, from := newDB(t)
 	ctx := t.Context()
 	require.NoError(t, db.Apply(ctx, index.Scan{Root: "/r", ScannedAt: time.Now(), Put: []media.File{
-		{Path: "/r/a.jpg", Metadata: media.Metadata{Kind: media.KindPhoto}},
+		{Path: "/r/a.jpg", Kind: media.KindPhoto},
 	}}))
 	require.NoError(t, db.Close())
 

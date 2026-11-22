@@ -38,9 +38,13 @@ func TestScan_guards(t *testing.T) {
 		"takeout/Takeout/Google Photos/e.jpg",
 	)
 	path := func(rel string) string { return filepath.Join(dir, rel) }
-	g := newGpaudit(t)
-	_, _, err := g.run("scan", path("x/Photos"))
-	require.NoError(t, err)
+	scanned := func(t *testing.T) *gpaudit {
+		t.Helper()
+		g := newGpaudit(t)
+		_, _, err := g.run("scan", path("x/Photos"))
+		require.NoError(t, err)
+		return g
+	}
 
 	tests := []struct {
 		name    string
@@ -56,13 +60,16 @@ func TestScan_guards(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			g := scanned(t)
 			_, _, err := g.run(append([]string{"scan"}, tt.dirs...)...)
 			require.ErrorContains(t, err, tt.wantErr)
 			assert.Equal(t, []string{path("x/Photos")}, rootPaths(g.roots()), "nothing is scanned")
 		})
 	}
 
-	_, _, err = g.run("scan", path("x/Photos2"))
+	g := scanned(t)
+	_, _, err := g.run("scan", path("x/Photos2"))
 	require.NoError(t, err)
 	assert.Equal(t, []string{path("x/Photos"), path("x/Photos2")}, rootPaths(g.roots()), "a name prefix is not nesting")
 }

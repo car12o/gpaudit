@@ -2,7 +2,7 @@
 GOLANGCI_LINT_VERSION := v2.15.0
 GOVULNCHECK_VERSION := v1.10.0
 
-# vet and lint compile the integration tests too; test leaves them out because they need exiftool.
+# vet compiles the integration tests too, as lint does through .golangci.yml; test leaves them out because they need exiftool.
 TAGS := integration
 
 .PHONY: check deps fmt generate vet lint test test-integration vuln
@@ -24,7 +24,7 @@ vet:
 	go vet -tags=$(TAGS) ./...
 
 lint:
-	golangci-lint run --build-tags $(TAGS) ./...
+	golangci-lint run ./...
 
 test:
 	go test -race ./...

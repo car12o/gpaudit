@@ -250,6 +250,7 @@ func TestRun_failuresLeaveTheIndexUntouched(t *testing.T) {
 		{
 			name: "unreadable subdirectory",
 			prepare: func(t *testing.T, dir string) (context.Context, *fakeReader) {
+				t.Helper()
 				sub := filepath.Join(dir, "sub")
 				write(t, filepath.Join(sub, "new.jpg"), "x")
 				const unreadable, readable = 0o000, 0o700
@@ -262,6 +263,7 @@ func TestRun_failuresLeaveTheIndexUntouched(t *testing.T) {
 		{
 			name: "failing reader",
 			prepare: func(t *testing.T, dir string) (context.Context, *fakeReader) {
+				t.Helper()
 				write(t, filepath.Join(dir, "new.jpg"), "x")
 				return t.Context(), &fakeReader{err: errors.New("exiftool broke")}
 			},
@@ -270,6 +272,7 @@ func TestRun_failuresLeaveTheIndexUntouched(t *testing.T) {
 		{
 			name: "cancellation mid-scan",
 			prepare: func(t *testing.T, dir string) (context.Context, *fakeReader) {
+				t.Helper()
 				for i := range 250 {
 					write(t, filepath.Join(dir, fmt.Sprintf("new%03d.jpg", i)), "x")
 				}
@@ -281,6 +284,7 @@ func TestRun_failuresLeaveTheIndexUntouched(t *testing.T) {
 		{
 			name: "root without media",
 			prepare: func(t *testing.T, dir string) (context.Context, *fakeReader) {
+				t.Helper()
 				require.NoError(t, os.Remove(filepath.Join(dir, "a.jpg")))
 				require.NoError(t, os.Remove(filepath.Join(dir, "b.mp4")))
 				return t.Context(), &fakeReader{}
@@ -291,6 +295,7 @@ func TestRun_failuresLeaveTheIndexUntouched(t *testing.T) {
 		{
 			name: "root that vanished",
 			prepare: func(t *testing.T, dir string) (context.Context, *fakeReader) {
+				t.Helper()
 				require.NoError(t, os.RemoveAll(dir))
 				return t.Context(), &fakeReader{}
 			},
@@ -343,7 +348,7 @@ func TestResolveRoot(t *testing.T) {
 		})
 	}
 	_, err = scan.ResolveRoot("file.jpg")
-	assert.ErrorContains(t, err, "file.jpg is not a directory")
+	require.ErrorContains(t, err, "file.jpg is not a directory")
 	_, err = scan.ResolveRoot("missing")
 	assert.ErrorContains(t, err, "no such file or directory")
 }

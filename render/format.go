@@ -18,6 +18,9 @@ func Path(p string) string {
 	return p
 }
 
+// digitGroup is how many digits stand between two thousands separators.
+const digitGroup = 3
+
 // Number formats n with thousands separators: 2246 is "2,246".
 func Number(n int) string {
 	s := strconv.Itoa(n)
@@ -25,7 +28,7 @@ func Number(n int) string {
 	if n < 0 {
 		sign, s = "-", s[1:]
 	}
-	for i := len(s) - 3; i > 0; i -= 3 {
+	for i := len(s) - digitGroup; i > 0; i -= digitGroup {
 		s = s[:i] + "," + s[i:]
 	}
 	return sign + s
@@ -34,15 +37,18 @@ func Number(n int) string {
 // sizeUnits are the binary units Size steps through.
 var sizeUnits = []string{"KiB", "MiB", "GiB", "TiB", "PiB", "EiB"}
 
+// sizeStep is how many of one binary unit make the next.
+const sizeStep = 1024
+
 // Size formats a byte count in binary units with one decimal: 1536 is "1.5 KiB".
 func Size(bytes int64) string {
-	if bytes < 1024 && bytes > -1024 {
+	if bytes < sizeStep && bytes > -sizeStep {
 		return fmt.Sprintf("%d B", bytes)
 	}
-	v := float64(bytes) / 1024
+	v := float64(bytes) / sizeStep
 	unit := 0
-	for (v >= 1024 || v <= -1024) && unit < len(sizeUnits)-1 {
-		v /= 1024
+	for (v >= sizeStep || v <= -sizeStep) && unit < len(sizeUnits)-1 {
+		v /= sizeStep
 		unit++
 	}
 	return fmt.Sprintf("%.1f %s", v, sizeUnits[unit])

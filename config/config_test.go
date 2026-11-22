@@ -108,7 +108,7 @@ func TestLocation_Prepare(t *testing.T) {
 		loc, err := saved.Location("")
 		require.NoError(t, err)
 		_, err = loc.Prepare()
-		assert.ErrorContains(t, err, "database "+configured+", set in "+configFile+", does not exist")
+		require.ErrorContains(t, err, "database "+configured+", set in "+configFile+", does not exist")
 		assert.NoDirExists(t, filepath.Dir(configured))
 	})
 	t.Run("flag location creatable", func(t *testing.T) {
@@ -159,7 +159,7 @@ func TestConfig_SaveDB(t *testing.T) {
 		require.NoError(t, os.Chmod(dir, readOnly))
 		t.Cleanup(func() { assert.NoError(t, os.Chmod(dir, writable)) })
 
-		assert.Error(t, cfg.SaveDB("/second/gpaudit.db"))
+		require.Error(t, cfg.SaveDB("/second/gpaudit.db"))
 		b, err := os.ReadFile(filepath.Clean(configFile))
 		require.NoError(t, err)
 		assert.JSONEq(t, `{"db": "/first/gpaudit.db"}`, string(b))

@@ -99,13 +99,15 @@ func TestDB_Apply(t *testing.T) {
 	db, path := newDB(t)
 	ctx := t.Context()
 	mtime := time.Date(2024, 3, 1, 10, 0, 0, 123456789, time.UTC)
-	photo := media.File{Path: "/r/a.jpg", Size: 10, ModTime: mtime, Metadata: media.Metadata{
+	photo := media.File{
+		Path: "/r/a.jpg", Size: 10, ModTime: mtime,
 		Kind: media.KindPhoto, Taken: time.Date(2021, 6, 1, 12, 0, 0, 0, time.UTC), SubSec: "059",
 		Width: 4000, Height: 3000, Make: "Canon", Model: "6300",
-	}}
-	video := media.File{Path: "/r/b.mp4", Size: 20, ModTime: mtime, Metadata: media.Metadata{
+	}
+	video := media.File{
+		Path: "/r/b.mp4", Size: 20, ModTime: mtime,
 		Kind: media.KindVideo, Duration: 22288 * time.Millisecond,
-	}}
+	}
 	scanned := time.Date(2026, 11, 21, 20, 0, 0, 0, time.UTC)
 	require.NoError(t, db.Apply(ctx, index.Scan{Root: "/r", ScannedAt: scanned, Put: []media.File{photo, video}}))
 
@@ -130,13 +132,13 @@ func TestDB_Apply(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []index.Root{{Path: "/r", ScannedAt: rescanned, Photos: 1}}, roots)
 
-	undated := media.File{Path: "/r/c.mp4", Metadata: media.Metadata{Kind: media.KindVideo}}
+	undated := media.File{Path: "/r/c.mp4", Kind: media.KindVideo}
 	require.NoError(t, db.Apply(ctx, index.Scan{Root: "/r", ScannedAt: rescanned, Put: []media.File{undated}}))
 	root, err := db.Root(ctx, "/r")
 	require.NoError(t, err)
 	assert.Equal(t, index.Root{Path: "/r", ScannedAt: rescanned, Photos: 1, Videos: 1, Undated: 1}, root)
 	_, err = db.Root(ctx, "/other")
-	assert.ErrorIs(t, err, index.ErrUnknownRoot)
+	require.ErrorIs(t, err, index.ErrUnknownRoot)
 
 	unknown, err := db.Files(ctx, "/other")
 	require.NoError(t, err)
@@ -150,7 +152,7 @@ func TestDB_Apply_rollback(t *testing.T) {
 	invalid := media.File{Path: "/r/c.bin", Size: 1, ModTime: time.Now()} // KindUnknown fails the kind CHECK
 	err := db.Apply(ctx, index.Scan{
 		Root: "/r", ScannedAt: time.Now(),
-		Put: []media.File{{Path: "/r/a.jpg", Metadata: media.Metadata{Kind: media.KindPhoto}}, invalid},
+		Put: []media.File{{Path: "/r/a.jpg", Kind: media.KindPhoto}, invalid},
 	})
 	require.ErrorContains(t, err, "record scan of /r: /r/c.bin")
 
@@ -169,7 +171,7 @@ func TestDB_ForgetRoot(t *testing.T) {
 	put := func(root string, paths ...string) {
 		var files []media.File
 		for _, p := range paths {
-			files = append(files, media.File{Path: p, Metadata: media.Metadata{Kind: media.KindPhoto}})
+			files = append(files, media.File{Path: p, Kind: media.KindPhoto})
 		}
 		require.NoError(t, db.Apply(ctx, index.Scan{Root: root, ScannedAt: time.Now(), Put: files}))
 	}

@@ -12,7 +12,8 @@ var usageHeadings = []string{
 // headings styled. The replacer matches leftmost first, so "Global Flags:"
 // is styled whole rather than as "Flags:".
 func UsageTemplate(base string) string {
-	pairs := make([]string, 0, 2*len(usageHeadings))
+	const pairSize = 2 // strings.NewReplacer takes an old and a new string for each replacement
+	pairs := make([]string, 0, pairSize*len(usageHeadings))
 	for _, h := range usageHeadings {
 		pairs = append(pairs, h, Heading.Render(h))
 	}

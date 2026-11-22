@@ -30,10 +30,11 @@ type Metadata struct {
 
 // File is a media file on disk with its metadata.
 type File struct {
+	Metadata
+
 	Path    string
 	Size    int64
 	ModTime time.Time
-	Metadata
 }
 
 // Reading is what a batch of paths turned out to be. A path in none of its

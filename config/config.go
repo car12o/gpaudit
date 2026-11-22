@@ -24,6 +24,9 @@ const (
 	SourceDefault               // default
 )
 
+// dirPerm keeps the directories gpaudit creates private to their owner.
+const dirPerm = 0o700
+
 // Config is the loaded config file and the default database location.
 type Config struct {
 	file      string // path of config.json
@@ -129,7 +132,7 @@ func (c Config) SaveDB(path string) error {
 // the same directory.
 func writeFileAtomic(path string, data []byte) (err error) {
 	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := os.MkdirAll(dir, dirPerm); err != nil {
 		return err
 	}
 	tmp, err := os.CreateTemp(dir, ".config-*.json")
@@ -182,7 +185,7 @@ func (l Location) Prepare() (exists bool, err error) {
 	case !l.MayCreate():
 		return false, fmt.Errorf("database %s, set in %s, does not exist; mount the drive that holds it, or pass --db", l.Path, l.file)
 	}
-	if err := os.MkdirAll(filepath.Dir(l.Path), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(l.Path), dirPerm); err != nil {
 		return false, fmt.Errorf("database directory: %w", err)
 	}
 	return false, nil
