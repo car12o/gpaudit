@@ -1,0 +1,36 @@
+# Pinned so every machine runs the same checks.
+GOLANGCI_LINT_VERSION := v2.15.0
+GOVULNCHECK_VERSION := v1.10.0
+
+# vet and lint compile the integration tests too; test leaves them out because they need exiftool.
+TAGS := integration
+
+.PHONY: check deps fmt generate vet lint test test-integration vuln
+
+check: vet lint test
+
+deps:
+	go mod download
+	go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
+	go install golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)
+
+fmt:
+	golangci-lint fmt
+
+generate:
+	go generate ./...
+
+vet:
+	go vet -tags=$(TAGS) ./...
+
+lint:
+	golangci-lint run --build-tags $(TAGS) ./...
+
+test:
+	go test -race ./...
+
+test-integration:
+	go test -race -tags=$(TAGS) ./...
+
+vuln:
+	govulncheck ./...

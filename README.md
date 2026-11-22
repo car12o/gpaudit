@@ -120,15 +120,16 @@ Colors and bold text are used only when the output is a terminal and `NO_COLOR` 
 ## Development
 
 ```console
-$ go generate ./...
-$ go vet ./...
-$ go test -race ./...
-$ go test -race -tags=integration ./media/...
-$ golangci-lint run
-$ go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+$ make deps
+$ make
 ```
 
-`go generate` rewrites the `stringer` output; the integration tests run the real `exiftool`.
+`make deps` downloads the Go modules and installs the pinned versions of golangci-lint and govulncheck with `go install`, into the same directory as `gpaudit` (see [Install](#install)) and replacing any other version there. It does not install ExifTool. `make` runs `go vet`, `golangci-lint` and the tests with the race detector. The other targets:
+
+- `make fmt` formats the code with the formatters `.golangci.yml` enables.
+- `make generate` rewrites the `stringer` output.
+- `make test-integration` also runs the integration tests, which run the real `exiftool`.
+- `make vuln` checks the dependencies against the Go vulnerability database with `govulncheck`.
 
 ## Versioning
 
