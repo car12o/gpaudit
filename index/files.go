@@ -9,9 +9,6 @@ import (
 	"github.com/car12o/gpaudit/media"
 )
 
-// takenLayout is the text form of local_file.taken.
-const takenLayout = "2006-01-02T15:04:05"
-
 // The values of local_file.kind for a file that is neither photo nor video.
 // Photos and videos are stored under the text of their [media.Kind].
 const (
@@ -160,7 +157,7 @@ func (s Scan) rows() []row {
 
 func putFiles(ctx context.Context, tx *sql.Tx, rootID int64, rows []row) error {
 	stmt, err := tx.PrepareContext(ctx, `
-		INSERT INTO local_file (root_id, path, size, mtime_ns, kind, taken, subsec, duration_ms, width, height, make, model)
+		INSERT INTO local_file (root_id, path, size, mtime_ns, kind, `+metadataColumns+`)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (path) DO UPDATE SET
 			root_id = excluded.root_id, size = excluded.size, mtime_ns = excluded.mtime_ns,
@@ -172,11 +169,8 @@ func putFiles(ctx context.Context, tx *sql.Tx, rootID int64, rows []row) error {
 	}
 	defer func() { _ = stmt.Close() }()
 	for _, r := range rows {
-		_, err := stmt.ExecContext(ctx,
-			rootID, r.path, r.stat.Size, r.stat.ModTime.UnixNano(), r.kind,
-			takenText(r.meta.Taken), nullable(r.meta.SubSec), nullable(r.meta.Duration.Milliseconds()),
-			nullable(r.meta.Width), nullable(r.meta.Height), nullable(r.meta.Make), nullable(r.meta.Model))
-		if err != nil {
+		args := append([]any{rootID, r.path, r.stat.Size, r.stat.ModTime.UnixNano(), r.kind}, metadataValues(r.meta)...)
+		if _, err := stmt.ExecContext(ctx, args...); err != nil {
 			return fmt.Errorf("%s: %w", r.path, err)
 		}
 	}
@@ -222,16 +216,59 @@ func recorded(ctx context.Context, tx *sql.Tx, rootID int64) (Recorded, error) {
 	return rec, rows.Err()
 }
 
-// takenText is the column value of a capture time: its text form, or NULL when absent.
-func takenText(t time.Time) sql.Null[string] {
-	if t.IsZero() {
-		return sql.Null[string]{}
-	}
-	return sql.Null[string]{V: t.Format(takenLayout), Valid: true}
+// Local is an indexed photo or video and the root it was scanned under.
+type Local struct {
+	media.File
+
+	Root string
 }
 
-// nullable stores a zero value as NULL, which the schema uses for an absent tag.
-func nullable[T comparable](v T) sql.Null[T] {
-	var zero T
-	return sql.Null[T]{V: v, Valid: v != zero}
+// LocalMedia returns every indexed photo and video with its metadata, in
+// path order. Files that are neither are left out.
+func (db *DB) LocalMedia(ctx context.Context) ([]Local, error) {
+	files, err := db.localMedia(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list indexed media: %w", err)
+	}
+	return files, nil
+}
+
+func (db *DB) localMedia(ctx context.Context) ([]Local, error) {
+	rows, err := db.sql.QueryContext(ctx, `
+		SELECT r.path, f.path, f.size, f.mtime_ns, f.kind, `+metadataColumns+`
+		FROM local_file f JOIN root r ON r.id = f.root_id
+		WHERE f.kind IN ('photo', 'video')
+		ORDER BY f.path`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var files []Local
+	for rows.Next() {
+		var (
+			f       Local
+			mtimeNS int64
+			kind    string
+			meta    metadataRow
+		)
+		if err := rows.Scan(append([]any{&f.Root, &f.Path, &f.Size, &mtimeNS, &kind}, meta.targets()...)...); err != nil {
+			return nil, err
+		}
+		f.ModTime = time.Unix(0, mtimeNS)
+		if f.Metadata, err = loadMetadata(kind, &meta); err != nil {
+			return nil, fmt.Errorf("%s: %w", f.Path, err)
+		}
+		files = append(files, f)
+	}
+	return files, rows.Err()
+}
+
+// loadMetadata returns the metadata of a photo or video stored with the kind
+// text kind and the metadata columns meta.
+func loadMetadata(kind string, meta *metadataRow) (media.Metadata, error) {
+	k, err := mediaKind(kind)
+	if err != nil {
+		return media.Metadata{}, err
+	}
+	return meta.metadata(k)
 }

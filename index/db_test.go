@@ -16,6 +16,9 @@ import (
 	"github.com/car12o/gpaudit/media"
 )
 
+// schemaVersion is the version of the last embedded migration.
+const schemaVersion = 2
+
 // newDB creates a database in a temporary directory and returns it with its path.
 func newDB(t *testing.T) (*index.DB, string) {
 	t.Helper()
@@ -59,7 +62,7 @@ func apply(t *testing.T, db *index.DB, s index.Scan) index.Recorded {
 func TestCreate(t *testing.T) {
 	t.Parallel()
 	_, path := newDB(t)
-	assert.Equal(t, int64(1), rawQuery[int64](t, path, `SELECT MAX(version_id) FROM goose_db_version`))
+	assert.Equal(t, int64(schemaVersion), rawQuery[int64](t, path, `SELECT MAX(version_id) FROM goose_db_version`))
 	info, err := os.Stat(path)
 	require.NoError(t, err)
 	assert.Equal(t, fs.FileMode(0o600), info.Mode().Perm(), "the index is private to its owner")
@@ -98,7 +101,7 @@ func TestOpen(t *testing.T) {
 			require.NoError(t, err)
 			require.NoError(t, db.Close())
 		}
-		assert.Equal(t, int64(2), rawQuery[int64](t, path, `SELECT COUNT(*) FROM goose_db_version`), "version 0 and migration 1")
+		assert.Equal(t, int64(1+schemaVersion), rawQuery[int64](t, path, `SELECT COUNT(*) FROM goose_db_version`), "version 0 and each migration")
 	})
 	t.Run("missing file", func(t *testing.T) {
 		t.Parallel()
@@ -115,8 +118,8 @@ func TestOpen(t *testing.T) {
 		_, err := index.Open(t.Context(), path)
 		schemaErr, ok := errors.AsType[*index.SchemaError](err)
 		require.True(t, ok, "got %v", err)
-		assert.Equal(t, index.SchemaError{Found: 7, Supported: 1}, *schemaErr)
-		assert.ErrorContains(t, err, "database schema version 7 is newer than the highest this gpaudit supports (1)")
+		assert.Equal(t, index.SchemaError{Found: 7, Supported: schemaVersion}, *schemaErr)
+		assert.ErrorContains(t, err, "database schema version 7 is newer than the highest this gpaudit supports (2)")
 	})
 	t.Run("another program's database is left alone", func(t *testing.T) {
 		t.Parallel()
@@ -132,7 +135,7 @@ func TestOpen(t *testing.T) {
 		db, err := index.Open(t.Context(), path)
 		require.NoError(t, err)
 		require.NoError(t, db.Close())
-		assert.Equal(t, int64(1), rawQuery[int64](t, path, `SELECT MAX(version_id) FROM goose_db_version`))
+		assert.Equal(t, int64(schemaVersion), rawQuery[int64](t, path, `SELECT MAX(version_id) FROM goose_db_version`))
 	})
 }
 
