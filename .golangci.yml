@@ -44,7 +44,6 @@ linters:
     - copyloopvar
     - dupword
     - embeddedstructfieldcheck
-    - gochecknoinits
     - godot
     - intrange
     - mnd
