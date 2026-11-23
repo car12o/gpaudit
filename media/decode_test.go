@@ -94,6 +94,36 @@ func TestDecode(t *testing.T) {
 			}}},
 		},
 		{
+			name:  "duration is kept for videos only",
+			out:   `[{"SourceFile":"/a.gif","MIMEType":"image/gif","Duration":1.5}]`,
+			paths: []string{"/a.gif"},
+			want:  Reading{Media: map[string]Metadata{"/a.gif": {Kind: KindPhoto}}},
+		},
+		{
+			name:  "duration too large for a time.Duration",
+			out:   `[{"SourceFile":"/a.mp4","MIMEType":"video/mp4","Duration":1.8446744073709552e16}]`,
+			paths: []string{"/a.mp4"},
+			want:  Reading{Media: map[string]Metadata{"/a.mp4": {Kind: KindVideo}}},
+		},
+		{
+			name:  "duration that is not finite",
+			out:   `[{"SourceFile":"/a.mp4","MIMEType":"video/mp4","Duration":"Inf"},{"SourceFile":"/b.mp4","MIMEType":"video/mp4","Duration":"NaN"}]`,
+			paths: []string{"/a.mp4", "/b.mp4"},
+			want:  Reading{Media: map[string]Metadata{"/a.mp4": {Kind: KindVideo}, "/b.mp4": {Kind: KindVideo}}},
+		},
+		{
+			name:  "negative duration",
+			out:   `[{"SourceFile":"/a.mp4","MIMEType":"video/mp4","Duration":-3}]`,
+			paths: []string{"/a.mp4"},
+			want:  Reading{Media: map[string]Metadata{"/a.mp4": {Kind: KindVideo}}},
+		},
+		{
+			name:  "invalid UTF-8 in a tag is replaced, not dropped",
+			out:   "[{\"SourceFile\":\"/a.jpg\",\"MIMEType\":\"image/jpeg\",\"Model\":\"Cam\xffra\"}]",
+			paths: []string{"/a.jpg"},
+			want:  Reading{Media: map[string]Metadata{"/a.jpg": {Kind: KindPhoto, Model: "Cam�ra"}}},
+		},
+		{
 			name:  "missing optional fields and a non-digit sub-second",
 			out:   `[{"SourceFile":"/a.png","MIMEType":"image/png","SubSecTimeOriginal":"x1","ImageWidth":"wide"}]`,
 			paths: []string{"/a.png"},

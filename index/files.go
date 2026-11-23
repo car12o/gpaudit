@@ -3,7 +3,6 @@ package index
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"time"
 
@@ -13,55 +12,82 @@ import (
 // takenLayout is the text form of local_file.taken.
 const takenLayout = "2006-01-02T15:04:05"
 
+// The values of local_file.kind for a file that is neither photo nor video.
+// Photos and videos are stored under the text of their [media.Kind].
+const (
+	kindOther        = "other"
+	kindUnidentified = "unidentified"
+)
+
 // Stat is a file's size and modification time as last indexed.
 type Stat struct {
 	Size    int64
 	ModTime time.Time
 }
 
+// Same reports whether s and t hold the same size and modification time.
+// Times are compared as the nanosecond counts the index stores, so that a
+// time outside the range of [time.Time.UnixNano], which does not survive
+// being stored, still equals what was stored for it.
+func (s Stat) Same(t Stat) bool {
+	return s.Size == t.Size && s.ModTime.UnixNano() == t.ModTime.UnixNano()
+}
+
+// Indexed is what the index holds about one file of a root.
+type Indexed struct {
+	Stat
+
+	Media bool // the file is recorded as a photo or video
+}
+
+// Entry is a file the index records without metadata, so that it is read
+// again only when its size or modification time changes.
+type Entry struct {
+	Stat
+
+	Path string
+}
+
 // Scan is the outcome of one scan of a root.
 type Scan struct {
-	Root      string       // absolute path of the root
-	ScannedAt time.Time    // when the scan ran
-	Put       []media.File // files to insert, or to update when already indexed
-	Delete    []string     // paths of indexed files to remove
+	Root         string       // absolute path of the root
+	ScannedAt    time.Time    // when the scan ran
+	Put          []media.File // photos and videos to insert, or to update when already indexed
+	Other        []Entry      // files of another known type, to insert or update
+	Unidentified []Entry      // files of no known type, to insert or update
+	Delete       []string     // paths of indexed files to remove
 }
 
-// Root is a registered scan root with its file counts.
-type Root struct {
-	Path      string
-	ScannedAt time.Time
-	Photos    int
-	Videos    int
-	Undated   int // photos and videos with no capture time
-}
+// Recorded is what the index holds for a root once a scan of it is recorded.
+type Recorded struct {
+	Root
 
-// ErrUnknownRoot reports a root that is not registered.
-var ErrUnknownRoot = errors.New("root is not registered")
+	Unidentified []string // paths of its files of no known type, in path order
+}
 
 // Files returns the files indexed under the root at path, keyed by file path.
 // It returns an empty map for a root that is not registered.
-func (db *DB) Files(ctx context.Context, root string) (map[string]Stat, error) {
+func (db *DB) Files(ctx context.Context, root string) (map[string]Indexed, error) {
 	rows, err := db.sql.QueryContext(ctx, `
-		SELECT f.path, f.size, f.mtime_ns
+		SELECT f.path, f.size, f.mtime_ns, f.kind IN ('photo', 'video')
 		FROM local_file f JOIN root r ON r.id = f.root_id
 		WHERE r.path = ?`, root)
 	if err != nil {
 		return nil, fmt.Errorf("list files of %s: %w", root, err)
 	}
 	defer func() { _ = rows.Close() }()
-	files := make(map[string]Stat)
+	files := make(map[string]Indexed)
 	for rows.Next() {
 		var (
 			path    string
-			s       Stat
+			f       Indexed
 			mtimeNS int64
 		)
-		if err := rows.Scan(&path, &s.Size, &mtimeNS); err != nil {
+		if err := rows.Scan(&path, &f.Size, &mtimeNS, &f.Media); err != nil {
 			return nil, fmt.Errorf("list files of %s: %w", root, err)
 		}
-		s.ModTime = time.Unix(0, mtimeNS)
-		files[path] = s
+		f.ModTime = time.Unix(0, mtimeNS)
+		files[path] = f
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("list files of %s: %w", root, err)
@@ -70,19 +96,21 @@ func (db *DB) Files(ctx context.Context, root string) (map[string]Stat, error) {
 }
 
 // Apply records s in one transaction: it registers the root if it is new,
-// inserts or updates the files in s.Put, deletes those in s.Delete and sets
-// the root's scan time. On error nothing is recorded.
-func (db *DB) Apply(ctx context.Context, s Scan) error {
-	if err := db.apply(ctx, s); err != nil {
-		return fmt.Errorf("record scan of %s: %w", s.Root, err)
+// inserts or updates the files s names, deletes those in s.Delete and sets
+// the root's scan time. It returns what the root holds afterwards, as that
+// transaction saw it. On error nothing is recorded.
+func (db *DB) Apply(ctx context.Context, s Scan) (Recorded, error) {
+	rec, err := db.apply(ctx, s)
+	if err != nil {
+		return Recorded{}, fmt.Errorf("record scan of %s: %w", s.Root, err)
 	}
-	return nil
+	return rec, nil
 }
 
-func (db *DB) apply(ctx context.Context, s Scan) error {
+func (db *DB) apply(ctx context.Context, s Scan) (Recorded, error) {
 	tx, err := db.sql.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return Recorded{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
 
@@ -92,18 +120,45 @@ func (db *DB) apply(ctx context.Context, s Scan) error {
 		ON CONFLICT (path) DO UPDATE SET scanned_at = excluded.scanned_at
 		RETURNING id`, s.Root, s.ScannedAt.UTC().Format(time.RFC3339)).Scan(&rootID)
 	if err != nil {
-		return err
+		return Recorded{}, err
 	}
-	if err := putFiles(ctx, tx, rootID, s.Put); err != nil {
-		return err
+	if err := putFiles(ctx, tx, rootID, s.rows()); err != nil {
+		return Recorded{}, err
 	}
 	if err := deleteFiles(ctx, tx, s.Delete); err != nil {
-		return err
+		return Recorded{}, err
 	}
-	return tx.Commit()
+	rec, err := recorded(ctx, tx, rootID)
+	if err != nil {
+		return Recorded{}, err
+	}
+	return rec, tx.Commit()
 }
 
-func putFiles(ctx context.Context, tx *sql.Tx, rootID int64, files []media.File) error {
+// row is one local_file row to write.
+type row struct {
+	path string
+	stat Stat
+	kind string
+	meta media.Metadata // zero for a file that is neither photo nor video
+}
+
+// rows returns the rows that s inserts or updates.
+func (s Scan) rows() []row {
+	rows := make([]row, 0, len(s.Put)+len(s.Other)+len(s.Unidentified))
+	for _, f := range s.Put {
+		rows = append(rows, row{path: f.Path, stat: Stat{Size: f.Size, ModTime: f.ModTime}, kind: f.Kind.String(), meta: f.Metadata})
+	}
+	for _, e := range s.Other {
+		rows = append(rows, row{path: e.Path, stat: e.Stat, kind: kindOther})
+	}
+	for _, e := range s.Unidentified {
+		rows = append(rows, row{path: e.Path, stat: e.Stat, kind: kindUnidentified})
+	}
+	return rows
+}
+
+func putFiles(ctx context.Context, tx *sql.Tx, rootID int64, rows []row) error {
 	stmt, err := tx.PrepareContext(ctx, `
 		INSERT INTO local_file (root_id, path, size, mtime_ns, kind, taken, subsec, duration_ms, width, height, make, model)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -116,13 +171,13 @@ func putFiles(ctx context.Context, tx *sql.Tx, rootID int64, files []media.File)
 		return err
 	}
 	defer func() { _ = stmt.Close() }()
-	for _, f := range files {
+	for _, r := range rows {
 		_, err := stmt.ExecContext(ctx,
-			rootID, f.Path, f.Size, f.ModTime.UnixNano(), f.Kind.String(),
-			takenText(f.Taken), nullable(f.SubSec), nullable(f.Duration.Milliseconds()),
-			nullable(f.Width), nullable(f.Height), nullable(f.Make), nullable(f.Model))
+			rootID, r.path, r.stat.Size, r.stat.ModTime.UnixNano(), r.kind,
+			takenText(r.meta.Taken), nullable(r.meta.SubSec), nullable(r.meta.Duration.Milliseconds()),
+			nullable(r.meta.Width), nullable(r.meta.Height), nullable(r.meta.Make), nullable(r.meta.Model))
 		if err != nil {
-			return fmt.Errorf("%s: %w", f.Path, err)
+			return fmt.Errorf("%s: %w", r.path, err)
 		}
 	}
 	return nil
@@ -142,6 +197,31 @@ func deleteFiles(ctx context.Context, tx *sql.Tx, paths []string) error {
 	return nil
 }
 
+// recorded reads what the root with the given id holds.
+func recorded(ctx context.Context, tx *sql.Tx, rootID int64) (Recorded, error) {
+	roots, err := queryRoots(ctx, tx, selectRoots+` WHERE r.id = ? GROUP BY r.id`, rootID)
+	if err != nil {
+		return Recorded{}, err
+	}
+	if len(roots) == 0 {
+		return Recorded{}, ErrUnknownRoot
+	}
+	rec := Recorded{Root: roots[0]}
+	rows, err := tx.QueryContext(ctx, `SELECT path FROM local_file WHERE root_id = ? AND kind = ? ORDER BY path`, rootID, kindUnidentified)
+	if err != nil {
+		return Recorded{}, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var path string
+		if err := rows.Scan(&path); err != nil {
+			return Recorded{}, err
+		}
+		rec.Unidentified = append(rec.Unidentified, path)
+	}
+	return rec, rows.Err()
+}
+
 // takenText is the column value of a capture time: its text form, or NULL when absent.
 func takenText(t time.Time) sql.Null[string] {
 	if t.IsZero() {
@@ -154,92 +234,4 @@ func takenText(t time.Time) sql.Null[string] {
 func nullable[T comparable](v T) sql.Null[T] {
 	var zero T
 	return sql.Null[T]{V: v, Valid: v != zero}
-}
-
-// selectRoots selects each root with its counts; a query appends its
-// WHERE, GROUP BY and ORDER BY clauses.
-const selectRoots = `
-	SELECT r.path, r.scanned_at,
-		COALESCE(SUM(f.kind = 'photo'), 0),
-		COALESCE(SUM(f.kind = 'video'), 0),
-		COALESCE(SUM(f.id IS NOT NULL AND f.taken IS NULL), 0)
-	FROM root r LEFT JOIN local_file f ON f.root_id = r.id`
-
-// Roots returns the registered roots in path order, with their file counts.
-func (db *DB) Roots(ctx context.Context) ([]Root, error) {
-	roots, err := db.queryRoots(ctx, selectRoots+` GROUP BY r.id ORDER BY r.path`)
-	if err != nil {
-		return nil, fmt.Errorf("list roots: %w", err)
-	}
-	return roots, nil
-}
-
-// Root returns the root registered at path with its file counts. It fails
-// with [ErrUnknownRoot] when no root is registered there.
-func (db *DB) Root(ctx context.Context, path string) (Root, error) {
-	roots, err := db.queryRoots(ctx, selectRoots+` WHERE r.path = ? GROUP BY r.id`, path)
-	if err != nil {
-		return Root{}, fmt.Errorf("root %s: %w", path, err)
-	}
-	if len(roots) == 0 {
-		return Root{}, fmt.Errorf("root %s: %w", path, ErrUnknownRoot)
-	}
-	return roots[0], nil
-}
-
-func (db *DB) queryRoots(ctx context.Context, query string, args ...any) ([]Root, error) {
-	rows, err := db.sql.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	var roots []Root
-	for rows.Next() {
-		var (
-			r         Root
-			scannedAt string
-		)
-		if err := rows.Scan(&r.Path, &scannedAt, &r.Photos, &r.Videos, &r.Undated); err != nil {
-			return nil, err
-		}
-		if r.ScannedAt, err = time.Parse(time.RFC3339, scannedAt); err != nil {
-			return nil, fmt.Errorf("scan time of %s: %w", r.Path, err)
-		}
-		roots = append(roots, r)
-	}
-	return roots, rows.Err()
-}
-
-// ForgetRoot removes the root at path and every file indexed under it, and
-// returns how many files it removed. It fails with [ErrUnknownRoot] when no
-// root is registered at path.
-func (db *DB) ForgetRoot(ctx context.Context, path string) (int, error) {
-	files, err := db.forgetRoot(ctx, path)
-	if err != nil {
-		return 0, fmt.Errorf("forget %s: %w", path, err)
-	}
-	return files, nil
-}
-
-func (db *DB) forgetRoot(ctx context.Context, path string) (int, error) {
-	tx, err := db.sql.BeginTx(ctx, nil)
-	if err != nil {
-		return 0, err
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	var files int
-	err = tx.QueryRowContext(ctx, `
-		SELECT COUNT(f.id) FROM root r LEFT JOIN local_file f ON f.root_id = r.id
-		WHERE r.path = ? GROUP BY r.id`, path).Scan(&files)
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, ErrUnknownRoot
-	}
-	if err != nil {
-		return 0, err
-	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM root WHERE path = ?`, path); err != nil {
-		return 0, err
-	}
-	return files, tx.Commit()
 }

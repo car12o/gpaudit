@@ -31,36 +31,40 @@ func writeConfig(t *testing.T, file, body string) {
 
 func TestConfig_Location(t *testing.T) {
 	configFile, defaultDB := env(t)
-	t.Chdir(t.TempDir())
-	wd, err := os.Getwd()
-	require.NoError(t, err)
 
 	empty, err := config.Load()
 	require.NoError(t, err)
-	assert.Equal(t, configFile, empty.File())
+	loc := empty.Location()
+	assert.Equal(t, defaultDB, loc.Path)
+	assert.Equal(t, config.SourceDefault, loc.Source)
 
 	writeConfig(t, configFile, `{"db": "/moved/gpaudit.db"}`)
 	saved, err := config.Load()
 	require.NoError(t, err)
+	loc = saved.Location()
+	assert.Equal(t, "/moved/gpaudit.db", loc.Path)
+	assert.Equal(t, config.SourceConfig, loc.Source)
+}
 
+func TestAtFlag(t *testing.T) {
+	t.Chdir(t.TempDir())
+	wd, err := os.Getwd()
+	require.NoError(t, err)
 	tests := []struct {
-		name       string
-		cfg        config.Config
-		flag       string
-		wantPath   string
-		wantSource config.Source
+		name string
+		flag string
+		want string
 	}{
-		{name: "default", cfg: empty, wantPath: defaultDB, wantSource: config.SourceDefault},
-		{name: "config", cfg: saved, wantPath: "/moved/gpaudit.db", wantSource: config.SourceConfig},
-		{name: "flag over config", cfg: saved, flag: "/flag/x.db", wantPath: "/flag/x.db", wantSource: config.SourceFlag},
-		{name: "relative flag", cfg: empty, flag: "x.db", wantPath: filepath.Join(wd, "x.db"), wantSource: config.SourceFlag},
+		{name: "absolute", flag: "/flag/x.db", want: "/flag/x.db"},
+		{name: "relative", flag: "x.db", want: filepath.Join(wd, "x.db")},
+		{name: "cleaned", flag: "/flag/./sub/../x.db", want: "/flag/x.db"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			loc, err := tt.cfg.Location(tt.flag)
+			loc, err := config.AtFlag(tt.flag)
 			require.NoError(t, err)
-			assert.Equal(t, tt.wantPath, loc.Path)
-			assert.Equal(t, tt.wantSource, loc.Source)
+			assert.Equal(t, tt.want, loc.Path)
+			assert.Equal(t, config.SourceFlag, loc.Source)
 		})
 	}
 }
@@ -72,9 +76,7 @@ func TestLoad_defaultWithoutXDGDataHome(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", "")
 	cfg, err := config.Load()
 	require.NoError(t, err)
-	loc, err := cfg.Location("")
-	require.NoError(t, err)
-	assert.Equal(t, filepath.Join(home, ".local", "share", "gpaudit", "gpaudit.db"), loc.Path)
+	assert.Equal(t, filepath.Join(home, ".local", "share", "gpaudit", "gpaudit.db"), cfg.Location().Path)
 }
 
 func TestLoad_invalid(t *testing.T) {
@@ -96,45 +98,50 @@ func TestLoad_invalid(t *testing.T) {
 	}
 }
 
-func TestLocation_Prepare(t *testing.T) {
+func TestLocation_Find(t *testing.T) {
 	configFile, defaultDB := env(t)
 	flagDB := filepath.Join(t.TempDir(), "new", "dir", "x.db")
 	configured := filepath.Join(t.TempDir(), "unmounted", "gpaudit.db")
 	writeConfig(t, configFile, `{"db": "`+configured+`"}`)
 	saved, err := config.Load()
 	require.NoError(t, err)
+	// creatable asserts that loc holds no database, that looking for one
+	// creates nothing, and that CreateDir makes a private directory for one.
+	creatable := func(t *testing.T, loc config.Location) {
+		t.Helper()
+		exists, err := loc.Find()
+		require.NoError(t, err)
+		assert.False(t, exists)
+		assert.NoDirExists(t, filepath.Dir(loc.Path), "Find creates nothing")
+		require.NoError(t, loc.CreateDir())
+		info, err := os.Stat(filepath.Dir(loc.Path))
+		require.NoError(t, err)
+		assert.Equal(t, os.FileMode(0o700), info.Mode().Perm())
+	}
 
 	t.Run("configured location missing", func(t *testing.T) {
-		loc, err := saved.Location("")
-		require.NoError(t, err)
-		_, err = loc.Prepare()
+		_, err := saved.Location().Find()
 		require.ErrorContains(t, err, "database "+configured+", set in "+configFile+", does not exist")
 		assert.NoDirExists(t, filepath.Dir(configured))
 	})
 	t.Run("flag location creatable", func(t *testing.T) {
-		loc, err := saved.Location(flagDB)
+		loc, err := config.AtFlag(flagDB)
 		require.NoError(t, err)
-		exists, err := loc.Prepare()
-		require.NoError(t, err)
-		assert.False(t, exists)
-		assert.DirExists(t, filepath.Dir(flagDB))
+		creatable(t, loc)
 	})
 	t.Run("default location creatable", func(t *testing.T) {
 		require.NoError(t, os.Remove(configFile))
 		cfg, err := config.Load()
 		require.NoError(t, err)
-		loc, err := cfg.Location("")
-		require.NoError(t, err)
-		exists, err := loc.Prepare()
-		require.NoError(t, err)
-		assert.False(t, exists)
-		assert.DirExists(t, filepath.Dir(defaultDB))
+		loc := cfg.Location()
+		assert.Equal(t, defaultDB, loc.Path)
+		creatable(t, loc)
 	})
 	t.Run("existing database", func(t *testing.T) {
 		require.NoError(t, os.WriteFile(flagDB, nil, 0o600))
-		loc, err := saved.Location(flagDB)
+		loc, err := config.AtFlag(flagDB)
 		require.NoError(t, err)
-		exists, err := loc.Prepare()
+		exists, err := loc.Find()
 		require.NoError(t, err)
 		assert.True(t, exists)
 	})
@@ -148,12 +155,14 @@ func TestConfig_SaveDB(t *testing.T) {
 	require.NoError(t, cfg.SaveDB("/first/gpaudit.db"))
 	reloaded, err := config.Load()
 	require.NoError(t, err)
-	loc, err := reloaded.Location("")
-	require.NoError(t, err)
+	loc := reloaded.Location()
 	assert.Equal(t, "/first/gpaudit.db", loc.Path)
 	assert.Equal(t, config.SourceConfig, loc.Source)
 
 	t.Run("failed save leaves the previous config", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("root writes to a read-only directory")
+		}
 		dir := filepath.Dir(configFile)
 		const readOnly, writable = 0o500, 0o700
 		require.NoError(t, os.Chmod(dir, readOnly))

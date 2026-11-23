@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 )
 
 // Root is a scan root: the absolute, cleaned, symlink-free path of a directory.
@@ -34,12 +35,26 @@ func (r Root) Path() string {
 	return r.path
 }
 
+// takeoutIndex is the page Takeout puts at the top of an export.
+const takeoutIndex = "archive_browser.html"
+
+// takeoutPhotos are names Takeout gives the Google Photos folder of an
+// export. The name follows the language of the account, so the list is not
+// complete; takeoutIndex recognizes the exports it misses.
+var takeoutPhotos = []string{"Google Photos", "Google Fotos", "Google Foto", "Fotky Google"}
+
 // isTakeout reports whether dir is the top of an extracted Google Takeout
-// export: a directory named Takeout that holds a Google Photos directory.
+// export: a directory named Takeout that holds Takeout's index page or a
+// Google Photos directory.
 func isTakeout(dir string) bool {
 	if filepath.Base(dir) != "Takeout" {
 		return false
 	}
-	info, err := os.Stat(filepath.Join(dir, "Google Photos"))
-	return err == nil && info.IsDir()
+	if info, err := os.Stat(filepath.Join(dir, takeoutIndex)); err == nil && info.Mode().IsRegular() {
+		return true
+	}
+	return slices.ContainsFunc(takeoutPhotos, func(name string) bool {
+		info, err := os.Stat(filepath.Join(dir, name))
+		return err == nil && info.IsDir()
+	})
 }

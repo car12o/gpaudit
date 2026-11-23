@@ -2,6 +2,8 @@ package cli_test
 
 import (
 	"bytes"
+	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -9,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/car12o/gpaudit/cli"
+	"github.com/car12o/gpaudit/config"
 	"github.com/car12o/gpaudit/render"
 )
 
@@ -42,6 +45,39 @@ func TestRun(t *testing.T) {
 			require.NoError(t, err)
 			assert.Contains(t, stdout.String(), tt.want)
 			assert.Empty(t, stderr.String())
+		})
+	}
+}
+
+// TestRun_brokenConfig runs with a config file that cannot be read: only a
+// command that needs the configured database location may fail on it.
+func TestRun_brokenConfig(t *testing.T) {
+	t.Parallel()
+	broken := errors.New("config.json: unexpected end of input")
+	db := filepath.Join(t.TempDir(), "gpaudit.db")
+	tests := []struct {
+		name    string
+		args    []string
+		wantErr error
+	}{
+		{name: "help", args: []string{"--help"}},
+		{name: "version", args: []string{"--version"}},
+		{name: "completion", args: []string{"completion", "bash"}},
+		{name: "a command given --db", args: []string{"--db", db, "db", "info"}},
+		{name: "a command that needs the configured database", args: []string{"db", "info"}, wantErr: broken},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var stdout, stderr bytes.Buffer
+			err := cli.Run(t.Context(), cli.Env{
+				Args:       tt.args,
+				Stdin:      strings.NewReader(""),
+				Stdout:     &stdout,
+				Stderr:     &stderr,
+				LoadConfig: func() (config.Config, error) { return config.Config{}, broken },
+			})
+			require.ErrorIs(t, err, tt.wantErr)
 		})
 	}
 }

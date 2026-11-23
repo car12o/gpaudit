@@ -2,20 +2,53 @@ package render
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 )
 
-// Path formats a file path for a list: quoted, with escapes, when it holds
-// a control character or is not valid UTF-8, so that each path stays on one
-// line; as is otherwise.
+// Path formats a file path for a list: quoted, with escapes, when it holds a
+// control character, a character that changes the direction of writing, or
+// bytes that are not valid UTF-8, so that each path stays on one line and
+// reads in the order it is stored; as is otherwise.
 func Path(p string) string {
-	if !utf8.ValidString(p) || strings.ContainsFunc(p, unicode.IsControl) {
+	if !utf8.ValidString(p) || strings.ContainsFunc(p, unsafe) {
 		return strconv.Quote(p)
 	}
 	return p
+}
+
+// Message formats text that may hold file names, such as an error, for a
+// terminal: every control character but the line feed, every character that
+// changes the direction of writing and every byte that is not valid UTF-8 is
+// replaced by its Go escape, so that no name can move the cursor, restyle the
+// output or reorder the text.
+func Message(s string) string {
+	if utf8.ValidString(s) && !strings.ContainsFunc(s, func(r rune) bool { return r != '\n' && unsafe(r) }) {
+		return s
+	}
+	var b strings.Builder
+	for len(s) > 0 {
+		r, size := utf8.DecodeRuneInString(s)
+		chunk := s[:size]
+		s = s[size:]
+		invalid := r == utf8.RuneError && size == 1
+		if r == '\n' || !invalid && !unsafe(r) {
+			b.WriteString(chunk)
+			continue
+		}
+		quoted := strconv.Quote(chunk)
+		b.WriteString(quoted[1 : len(quoted)-1])
+	}
+	return b.String()
+}
+
+// unsafe reports whether r can change how a terminal shows the text around
+// it: a control character, or one that changes the direction of writing.
+func unsafe(r rune) bool {
+	return unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r)
 }
 
 // digitGroup is how many digits stand between two thousands separators.
@@ -40,6 +73,9 @@ var sizeUnits = []string{"KiB", "MiB", "GiB", "TiB", "PiB", "EiB"}
 // sizeStep is how many of one binary unit make the next.
 const sizeStep = 1024
 
+// sizeDecimals is the factor that keeps one decimal of a size.
+const sizeDecimals = 10
+
 // Size formats a byte count in binary units with one decimal: 1536 is "1.5 KiB".
 func Size(bytes int64) string {
 	if bytes < sizeStep && bytes > -sizeStep {
@@ -47,7 +83,9 @@ func Size(bytes int64) string {
 	}
 	v := float64(bytes) / sizeStep
 	unit := 0
-	for (v >= sizeStep || v <= -sizeStep) && unit < len(sizeUnits)-1 {
+	// The value is compared as it will print, so that what would show as
+	// 1024.0 of one unit moves on to the next.
+	for math.Abs(math.Round(v*sizeDecimals)/sizeDecimals) >= sizeStep && unit < len(sizeUnits)-1 {
 		v /= sizeStep
 		unit++
 	}

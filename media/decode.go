@@ -5,6 +5,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -75,13 +76,15 @@ func kindOf(mime string) Kind {
 func (e entry) metadata(kind Kind) Metadata {
 	taken, fromOriginal := e.taken(kind)
 	m := Metadata{
-		Kind:     kind,
-		Taken:    taken,
-		Duration: duration(text(e.Duration)),
-		Width:    integer(text(e.ImageWidth)),
-		Height:   integer(text(e.ImageHeight)),
-		Make:     text(e.Make),
-		Model:    text(e.Model),
+		Kind:   kind,
+		Taken:  taken,
+		Width:  integer(text(e.ImageWidth)),
+		Height: integer(text(e.ImageHeight)),
+		Make:   text(e.Make),
+		Model:  text(e.Model),
+	}
+	if kind == KindVideo {
+		m.Duration = duration(text(e.Duration))
 	}
 	if fromOriginal {
 		m.SubSec = digits(text(e.SubSecTimeOriginal))
@@ -111,7 +114,7 @@ func text(v jsontext.Value) string {
 	switch v.Kind() {
 	case jsontext.KindString:
 		var s string
-		if err := json.Unmarshal(v, &s); err != nil {
+		if err := json.Unmarshal(v, &s, jsontext.AllowInvalidUTF8(true)); err != nil {
 			return ""
 		}
 		return strings.TrimSpace(s)
@@ -138,10 +141,15 @@ func date(s string) time.Time {
 	return t
 }
 
-// duration parses a number of seconds; anything else is zero.
+// maxSeconds is the longest duration, in seconds, that a time.Duration holds.
+const maxSeconds = float64(math.MaxInt64 / int64(time.Second))
+
+// duration parses a number of seconds. Anything else is zero, and so is a
+// number that is negative, not finite, or too large for a time.Duration: a
+// video whose header marks its duration as unknown carries one.
 func duration(s string) time.Duration {
 	sec, err := strconv.ParseFloat(s, 64)
-	if err != nil || sec < 0 {
+	if err != nil || math.IsNaN(sec) || sec < 0 || sec > maxSeconds {
 		return 0
 	}
 	return time.Duration(sec * float64(time.Second))

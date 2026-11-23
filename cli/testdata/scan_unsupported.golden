@@ -1,0 +1,19 @@
+ROOT
+new                   1
+changed               0
+unchanged             0
+removed               0
+
+photos                1
+videos                0
+without capture time  0
+
+other files           0
+unidentified          0
+unsupported names     2
+
+Files with unsupported names, not indexed:
+  "ROOT/sub/\xfe.mp4"
+  "ROOT/\xff.jpg"
+
+next: gpaudit db info

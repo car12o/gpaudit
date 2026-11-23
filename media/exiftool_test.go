@@ -17,26 +17,52 @@ import (
 // These tests put a fake exiftool first on PATH with t.Setenv, so none of
 // them runs in parallel.
 
-// fakeExiftool puts first on PATH an exiftool script that appends one line to
-// the returned calls file per run and its standard input to the returned
-// stdin file, prints out, and exits with status code.
+// currentVersion is a version the fake exiftool reports that Read accepts.
+const currentVersion = "13.55"
+
+// fakeExiftool puts first on PATH an exiftool script that answers -ver with
+// currentVersion and otherwise prints out and exits with status code. See
+// [fakeExiftoolVersion] for the files it returns.
 func fakeExiftool(t *testing.T, out string, code int) (calls, stdin string) {
+	t.Helper()
+	return fakeExiftoolVersion(t, currentVersion, out, code)
+}
+
+// fakeExiftoolVersion puts first on PATH an exiftool script. Asked for -ver,
+// it appends "ver" to the returned calls file and prints version. Otherwise
+// it appends "run" to the calls file and its standard input to the returned
+// stdin file, prints out, and exits with status code.
+func fakeExiftoolVersion(t *testing.T, version, out string, code int) (calls, stdin string) {
 	t.Helper()
 	dir := t.TempDir()
 	calls = filepath.Join(dir, "calls")
 	stdin = filepath.Join(dir, "stdin")
-	script := fmt.Sprintf("#!/bin/sh\necho run >> '%s'\ncat >> '%s'\nprintf '%%s' '%s'\necho 'Error: oops' >&2\nexit %d\n", calls, stdin, out, code)
+	script := fmt.Sprintf(`#!/bin/sh
+for arg in "$@"; do
+	if [ "$arg" = "-ver" ]; then
+		echo ver >> '%[1]s'
+		echo '%[2]s'
+		exit 0
+	fi
+done
+echo run >> '%[1]s'
+cat >> '%[3]s'
+printf '%%s' '%[4]s'
+echo 'Error: oops' >&2
+exit %[5]d
+`, calls, version, stdin, out, code)
 	const executable = 0o700
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "exiftool"), []byte(script), executable))
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	return calls, stdin
 }
 
-func runs(t *testing.T, calls string) int {
+// count returns how many times the fake exiftool logged call to the calls file.
+func count(t *testing.T, calls, call string) int {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Clean(calls))
 	require.NoError(t, err)
-	return strings.Count(string(b), "run\n")
+	return strings.Count(string(b), call+"\n")
 }
 
 func TestExiftool_Read(t *testing.T) {
@@ -57,7 +83,7 @@ func TestExiftool_Read(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			fakeExiftool(t, tt.out, tt.code)
-			got, err := media.Exiftool{}.Read(t.Context(), []string{"/x/a.jpg"})
+			got, err := new(media.Exiftool).Read(t.Context(), []string{"/x/a.jpg"})
 			if tt.wantErr != "" {
 				assert.ErrorContains(t, err, tt.wantErr)
 				return
@@ -74,17 +100,55 @@ func TestExiftool_Read_batches(t *testing.T) {
 	for i := range paths {
 		paths[i] = fmt.Sprintf("/x/%03d.jpg", i)
 	}
-	got, err := media.Exiftool{}.Read(t.Context(), paths)
+	got, err := new(media.Exiftool).Read(t.Context(), paths)
 	require.NoError(t, err)
-	assert.Equal(t, 3, runs(t, calls))
+	assert.Equal(t, 3, count(t, calls, "run"))
 	assert.Equal(t, paths, got.Unidentified)
+}
+
+func TestExiftool_Read_version(t *testing.T) {
+	t.Run("checked once", func(t *testing.T) {
+		calls, _ := fakeExiftool(t, "[]", 0)
+		reader := new(media.Exiftool)
+		for range 2 {
+			_, err := reader.Read(t.Context(), []string{"/x/a.jpg"})
+			require.NoError(t, err)
+		}
+		assert.Equal(t, 1, count(t, calls, "ver"))
+		assert.Equal(t, 2, count(t, calls, "run"))
+	})
+	refused := []struct {
+		name    string
+		version string
+		wantErr string
+	}{
+		{name: "older than the minimum", version: "12.37", wantErr: "exiftool 12.37 is too old: gpaudit needs 12.38 or later"},
+		{name: "not a number", version: "unknown", wantErr: `exiftool -ver printed "unknown", which is not a version number`},
+	}
+	for _, tt := range refused {
+		t.Run(tt.name, func(t *testing.T) {
+			calls, _ := fakeExiftoolVersion(t, tt.version, "[]", 0)
+			reader := new(media.Exiftool)
+			for range 2 {
+				_, err := reader.Read(t.Context(), []string{"/x/a.jpg"})
+				require.ErrorContains(t, err, tt.wantErr)
+			}
+			assert.Equal(t, 2, count(t, calls, "ver"), "a refused version is checked again")
+			assert.Zero(t, count(t, calls, "run"))
+		})
+	}
+	t.Run("the minimum is accepted", func(t *testing.T) {
+		fakeExiftoolVersion(t, "12.38", "[]", 0)
+		_, err := new(media.Exiftool).Read(t.Context(), []string{"/x/a.jpg"})
+		assert.NoError(t, err)
+	})
 }
 
 func TestExiftool_Read_passesPathsOnStdin(t *testing.T) {
 	_, stdin := fakeExiftool(t, "[]", 0)
 	plain, broken, unsupported := "/x/a $@.jpg", "/x/line\nbreak.jpg", "/x/line\nbreak@2x.jpg"
 
-	got, err := media.Exiftool{}.Read(t.Context(), []string{plain, broken, unsupported})
+	got, err := new(media.Exiftool).Read(t.Context(), []string{plain, broken, unsupported})
 	require.NoError(t, err)
 	b, err := os.ReadFile(filepath.Clean(stdin))
 	require.NoError(t, err)
@@ -100,7 +164,7 @@ func TestExiftool_Read_onlyUnsupportedNamesRunsNothing(t *testing.T) {
 	calls, _ := fakeExiftool(t, "[]", 0)
 	paths := []string{"/x/a$\n.jpg", "/x/b@\r"}
 
-	got, err := media.Exiftool{}.Read(t.Context(), paths)
+	got, err := new(media.Exiftool).Read(t.Context(), paths)
 	require.NoError(t, err)
 	assert.Equal(t, media.Reading{Media: map[string]media.Metadata{}, UnsupportedNames: paths}, got)
 	assert.NoFileExists(t, calls)
@@ -126,7 +190,7 @@ func TestExiftool_Read_refusals(t *testing.T) {
 			if tt.noBinary {
 				t.Setenv("PATH", t.TempDir())
 			}
-			_, err := media.Exiftool{}.Read(tt.ctx, tt.paths)
+			_, err := new(media.Exiftool).Read(tt.ctx, tt.paths)
 			require.ErrorContains(t, err, tt.wantErr)
 			assert.NoFileExists(t, calls)
 		})

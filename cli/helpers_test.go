@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -20,6 +21,7 @@ import (
 	"github.com/car12o/gpaudit/config"
 	"github.com/car12o/gpaudit/index"
 	"github.com/car12o/gpaudit/media"
+	"github.com/car12o/gpaudit/render"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden files in testdata")
@@ -79,10 +81,12 @@ type gpaudit struct {
 	t          *testing.T
 	db         string // --db file; "" when configured
 	reader     *fakeReader
-	stdin      string
-	stdinTTY   bool
+	stdin      string    // what the user types
+	input      io.Reader // standard input, when it is not stdin
+	terminal   bool      // standard input and standard error are terminals
 	configured bool
 	configDir  string // directory of the config file; "" unless configured
+	loads      int    // how many times a command read the config file
 }
 
 // newGpaudit runs every command line with --db and a temporary database.
@@ -115,27 +119,43 @@ func (g *gpaudit) configFile() string {
 }
 
 // run executes args and returns standard output, standard error and the error.
-// A configured gpaudit loads the config file afresh, as each process does.
 func (g *gpaudit) run(args ...string) (stdout, stderr string, err error) {
 	g.t.Helper()
-	var cfg config.Config
-	if g.configured {
-		cfg, err = config.Load()
-		require.NoError(g.t, err)
-	} else {
+	return g.runContext(g.t.Context(), args...)
+}
+
+// runContext is run under ctx. A configured gpaudit reads the config file
+// when a command asks for it, as each process does; one with --db fails the
+// command that asks.
+func (g *gpaudit) runContext(ctx context.Context, args ...string) (stdout, stderr string, err error) {
+	g.t.Helper()
+	if !g.configured {
 		args = slices.Concat([]string{"--db", g.db}, args)
 	}
+	var stdin io.Reader = strings.NewReader(g.stdin)
+	if g.input != nil {
+		stdin = g.input
+	}
 	var out, errOut bytes.Buffer
-	err = cli.Run(g.t.Context(), cli.Env{
-		Args:     args,
-		Stdin:    strings.NewReader(g.stdin),
-		StdinTTY: g.stdinTTY,
-		Stdout:   &out,
-		Stderr:   &errOut,
-		Config:   cfg,
-		Reader:   g.reader,
+	err = cli.Run(ctx, cli.Env{
+		Args:       args,
+		Stdin:      stdin,
+		StdinTTY:   g.terminal,
+		Stdout:     &out,
+		Stderr:     &errOut,
+		StderrTerm: render.Terminal{IsTTY: g.terminal},
+		LoadConfig: g.loadConfig,
+		Reader:     g.reader,
 	})
 	return out.String(), errOut.String(), err
+}
+
+func (g *gpaudit) loadConfig() (config.Config, error) {
+	g.loads++
+	if !g.configured {
+		return config.Config{}, errors.New("the config file was read although --db names the database")
+	}
+	return config.Load()
 }
 
 // path returns the location of the database.
@@ -146,9 +166,15 @@ func (g *gpaudit) path() string {
 	}
 	cfg, err := config.Load()
 	require.NoError(g.t, err)
-	loc, err := cfg.Location("")
-	require.NoError(g.t, err)
-	return loc.Path
+	return cfg.Location().Path
+}
+
+// skipAsRoot skips a test that needs a file mode to deny access.
+func skipAsRoot(t *testing.T) {
+	t.Helper()
+	if os.Geteuid() == 0 {
+		t.Skip("root is not held back by file modes")
+	}
 }
 
 // roots returns the registered roots of the database.

@@ -1,6 +1,7 @@
 package media
 
 import (
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -48,6 +49,9 @@ func TestPassable(t *testing.T) {
 		{path: "/a/c\rd@.jpg", want: true},
 	}
 	for _, tt := range tests {
-		assert.Equal(t, tt.want, passable(tt.path), "%q", tt.path)
+		t.Run(strconv.Quote(tt.path), func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, passable(tt.path))
+		})
 	}
 }

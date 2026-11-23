@@ -19,20 +19,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	environ := os.Environ()
 	stderr := render.Terminal{IsTTY: isTerminal(os.Stderr), Environ: environ}
-	err := run(ctx, environ, stderr)
-	stop()
-	if err != nil {
-		render.NewPrinter(os.Stderr, stderr).Println(render.Bad.Render("gpaudit:"), err)
-		os.Exit(1)
-	}
-}
-
-func run(ctx context.Context, environ []string, stderr render.Terminal) error {
-	cfg, err := config.Load()
-	if err != nil {
-		return err
-	}
-	return cli.Run(ctx, cli.Env{
+	err := cli.Run(ctx, cli.Env{
 		Args:       os.Args[1:],
 		Stdin:      os.Stdin,
 		StdinTTY:   isTerminal(os.Stdin),
@@ -40,9 +27,14 @@ func run(ctx context.Context, environ []string, stderr render.Terminal) error {
 		Stderr:     os.Stderr,
 		StdoutTerm: render.Terminal{IsTTY: isTerminal(os.Stdout), Environ: environ},
 		StderrTerm: stderr,
-		Config:     cfg,
-		Reader:     media.Exiftool{},
+		LoadConfig: config.Load,
+		Reader:     new(media.Exiftool),
 	})
+	stop()
+	if err != nil {
+		render.NewPrinter(os.Stderr, stderr).Println(render.Bad.Render("gpaudit:"), render.Message(err.Error()))
+		os.Exit(1)
+	}
 }
 
 func isTerminal(f *os.File) bool {

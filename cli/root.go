@@ -16,14 +16,17 @@ import (
 
 // Env is what one run of the command line takes from its process.
 type Env struct {
-	Args       []string
+	Args       []string // the command line; nil is an empty one
 	Stdin      io.Reader
 	StdinTTY   bool // standard input is a terminal, so a question can be answered
 	Stdout     io.Writer
 	Stderr     io.Writer
 	StdoutTerm render.Terminal // what standard output is
 	StderrTerm render.Terminal // what standard error is
-	Config     config.Config
+	// LoadConfig reads the config file. A command calls it at most once, and
+	// only when it needs the configured database location: not for help, and
+	// not when --db names the database.
+	LoadConfig func() (config.Config, error)
 	Reader     scan.MetadataReader
 }
 
@@ -35,7 +38,8 @@ func Run(ctx context.Context, env Env) error {
 		errOut: render.NewPrinter(env.Stderr, env.StderrTerm),
 	}
 	root := a.rootCommand()
-	root.SetArgs(env.Args)
+	// cobra reads the process's own arguments when it is given nil.
+	root.SetArgs(append([]string{}, env.Args...))
 	if err := root.ExecuteContext(ctx); err != nil {
 		return err
 	}

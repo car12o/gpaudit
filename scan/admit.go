@@ -9,8 +9,8 @@ import (
 // paths of the roots already registered or being added with it. A root equal
 // to one of them is a rescan. Admit refuses a root inside or containing
 // another, compared by path component, so that no file is indexed twice, and
-// a root inside a Takeout export, whose files are Google's copies rather than
-// local media.
+// a root that is a Takeout export or lies inside one, whose files are Google's
+// copies rather than local media.
 func Admit(root Root, others []string) error {
 	for _, r := range others {
 		switch {
@@ -20,7 +20,10 @@ func Admit(root Root, others []string) error {
 			return fmt.Errorf("%s contains the root %s", root.path, r)
 		}
 	}
-	for dir := root.path; ; dir = filepath.Dir(dir) {
+	if isTakeout(root.path) {
+		return fmt.Errorf("%s is a Takeout export", root.path)
+	}
+	for dir := filepath.Dir(root.path); ; dir = filepath.Dir(dir) {
 		if isTakeout(dir) {
 			return fmt.Errorf("%s is inside the Takeout export %s", root.path, dir)
 		}

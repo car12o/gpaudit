@@ -89,26 +89,24 @@ func userDataDir() (string, error) {
 	return filepath.Join(home, ".local", "share"), nil
 }
 
-// File returns the path of the config file.
-func (c Config) File() string {
-	return c.file
+// AtFlag returns the database location that the --db flag names, made
+// absolute. It needs no config file, so a broken one does not get in the way
+// of the flag.
+func AtFlag(path string) (Location, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return Location{}, fmt.Errorf("--db %s: %w", path, err)
+	}
+	return Location{Path: abs, Source: SourceFlag}, nil
 }
 
-// Location returns where the database lives: flag when it is not empty, made
-// absolute; else the location saved in the config file; else the default.
-func (c Config) Location(flag string) (Location, error) {
-	switch {
-	case flag != "":
-		path, err := filepath.Abs(flag)
-		if err != nil {
-			return Location{}, fmt.Errorf("--db %s: %w", flag, err)
-		}
-		return Location{Path: path, Source: SourceFlag, file: c.file}, nil
-	case c.db != "":
-		return Location{Path: c.db, Source: SourceConfig, file: c.file}, nil
-	default:
-		return Location{Path: c.defaultDB, Source: SourceDefault, file: c.file}, nil
+// Location returns where the database lives when no --db flag names it: the
+// location saved in the config file, else the default.
+func (c Config) Location() Location {
+	if c.db != "" {
+		return Location{Path: c.db, Source: SourceConfig, file: c.file}
 	}
+	return Location{Path: c.defaultDB, Source: SourceDefault, file: c.file}
 }
 
 // SaveDB saves path, which must be absolute, as the database location. It
@@ -129,7 +127,8 @@ func (c Config) SaveDB(path string) error {
 }
 
 // writeFileAtomic replaces path with data through a synced temporary file in
-// the same directory.
+// the same directory, and syncs the directory, so that the new content is
+// what a crash right after leaves.
 func writeFileAtomic(path string, data []byte) (err error) {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, dirPerm); err != nil {
@@ -153,40 +152,51 @@ func writeFileAtomic(path string, data []byte) (err error) {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), path)
+	if err := os.Rename(tmp.Name(), path); err != nil {
+		return err
+	}
+	return syncDir(dir)
+}
+
+// syncDir flushes the entries of the directory at path to disk.
+func syncDir(path string) error {
+	d, err := os.Open(filepath.Clean(path))
+	if err != nil {
+		return err
+	}
+	return errors.Join(d.Sync(), d.Close())
 }
 
 // Location is where the database lives and where that choice came from.
 type Location struct {
 	Path   string
 	Source Source
-	file   string // config file, named when a configured database is missing
+	file   string // config file, named when a configured database is missing; "" for a --db location
 }
 
-// MayCreate reports whether a missing database may be created at l. Only the
-// default location and a --db location may hold a new database: a configured
-// location whose file is missing is more likely a drive that is not mounted
-// than a request for an empty database.
-func (l Location) MayCreate() bool {
-	return l.Source == SourceFlag || l.Source == SourceDefault
-}
-
-// Prepare readies l for opening and reports whether a database file exists
-// there. When none does and l may hold a new database, Prepare creates its
-// parent directory; when l came from the config file, it fails with an error
-// naming the location and the config file.
-func (l Location) Prepare() (exists bool, err error) {
+// Find reports whether a database file exists at l. Only the default location
+// and a --db location may hold a new database: when l came from the config
+// file and no file exists there, Find fails with an error naming the location
+// and the config file, because that is more likely a drive that is not
+// mounted than a request for an empty database.
+func (l Location) Find() (exists bool, err error) {
 	_, err = os.Stat(l.Path)
 	switch {
 	case err == nil:
 		return true, nil
 	case !errors.Is(err, fs.ErrNotExist):
 		return false, fmt.Errorf("database: %w", err)
-	case !l.MayCreate():
+	case l.Source == SourceConfig:
 		return false, fmt.Errorf("database %s, set in %s, does not exist; mount the drive that holds it, or pass --db", l.Path, l.file)
 	}
-	if err := os.MkdirAll(filepath.Dir(l.Path), dirPerm); err != nil {
-		return false, fmt.Errorf("database directory: %w", err)
-	}
 	return false, nil
+}
+
+// CreateDir creates the directory that is to hold a new database at l,
+// private to its owner, with any parent it lacks.
+func (l Location) CreateDir() error {
+	if err := os.MkdirAll(filepath.Dir(l.Path), dirPerm); err != nil {
+		return fmt.Errorf("database directory: %w", err)
+	}
+	return nil
 }
