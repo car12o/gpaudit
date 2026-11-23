@@ -39,13 +39,18 @@ func golden(t *testing.T, name, got string) {
 	assert.Equal(t, string(want), got)
 }
 
-// fakeReader classifies a path by its extension: .jpg is a dated photo, .mp4
-// an undated video, .bad unidentified, .odd a name it cannot be given and
-// anything else a known type that is not media. It records every path it is
-// asked to read.
+// fakeReader classifies a path by its extension: .jpg is a photo, .mp4 a
+// video, .bad unidentified, .odd a name it cannot be given and anything else
+// a known type that is not media. A photo is captured at the time its file
+// holds, written as 2006-01-02T15:04:05, or else at 2021-06-01 12:00; a video
+// at the time its file holds, or never. It records every path it is asked to
+// read.
 type fakeReader struct {
 	read []string
 }
+
+// fakeTakenLayout is how a file tells fakeReader its capture time.
+const fakeTakenLayout = "2006-01-02T15:04:05"
 
 func (f *fakeReader) Read(_ context.Context, paths []string) (media.Reading, error) {
 	f.read = append(f.read, paths...)
@@ -53,9 +58,13 @@ func (f *fakeReader) Read(_ context.Context, paths []string) (media.Reading, err
 	for _, p := range paths {
 		switch filepath.Ext(p) {
 		case ".jpg":
-			r.Media[p] = media.Metadata{Kind: media.KindPhoto, Taken: time.Date(2021, 6, 1, 12, 0, 0, 0, time.UTC)}
+			taken := heldTime(p)
+			if taken.IsZero() {
+				taken = time.Date(2021, 6, 1, 12, 0, 0, 0, time.UTC)
+			}
+			r.Media[p] = media.Metadata{Kind: media.KindPhoto, Taken: taken}
 		case ".mp4":
-			r.Media[p] = media.Metadata{Kind: media.KindVideo}
+			r.Media[p] = media.Metadata{Kind: media.KindVideo, Taken: heldTime(p)}
 		case ".bad":
 			r.Unidentified = append(r.Unidentified, p)
 		case ".odd":
@@ -63,6 +72,19 @@ func (f *fakeReader) Read(_ context.Context, paths []string) (media.Reading, err
 		}
 	}
 	return r, nil
+}
+
+// heldTime returns the capture time the file at path holds, or the zero time.
+func heldTime(path string) time.Time {
+	b, err := os.ReadFile(filepath.Clean(path))
+	if err != nil {
+		return time.Time{}
+	}
+	t, err := time.Parse(fakeTakenLayout, strings.TrimSpace(string(b)))
+	if err != nil {
+		return time.Time{}
+	}
+	return t
 }
 
 // tree creates files, given relative to a new directory, and returns its resolved path.

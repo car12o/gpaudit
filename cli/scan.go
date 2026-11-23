@@ -64,7 +64,7 @@ func (a *app) scan(ctx context.Context, dirs []string) (err error) {
 	if failed > 0 {
 		return fmt.Errorf("%d of %d roots failed", failed, len(targets))
 	}
-	a.out.Println(render.Hint("gpaudit db info"))
+	a.out.Println(render.Hint("gpaudit status"))
 	return nil
 }
 

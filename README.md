@@ -52,7 +52,7 @@ unsupported names     0
 Unidentified files, not indexed:
   /home/you/Pictures/Phone/broken.jpg
 
-next: gpaudit db info
+next: gpaudit status
 ```
 
 - **What is media.** A file is a photo or a video when ExifTool reports an `image/*` or `video/*` MIME type, whatever its extension. A file of any other known type, such as a text file, is counted as *other*. A file ExifTool cannot identify, such as an empty or damaged JPEG, is counted and listed as *unidentified* and is never indexed as a photo or video: check it by hand.

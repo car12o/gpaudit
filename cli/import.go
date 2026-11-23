@@ -135,7 +135,7 @@ func (a *app) printImport(b takeout.Batch, res takeout.Result, covered, ignored 
 	a.out.Println(render.Table([]render.Column{{}, {}}, rows))
 	printGaps(a.out, b.Export, b.Unreadable)
 	a.out.Println()
-	a.out.Println(render.Hint("gpaudit db info"))
+	a.out.Println(render.Hint("gpaudit status"))
 }
 
 // printGaps lists to p the files that make the export e incomplete, with

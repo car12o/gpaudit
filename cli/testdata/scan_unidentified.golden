@@ -16,4 +16,4 @@ Unidentified files, not indexed:
   "ROOT/line\nbreak.bad"
   ROOT/weird.bad
 
-next: gpaudit db info
+next: gpaudit status

@@ -16,4 +16,4 @@ Files with unsupported names, not indexed:
   "ROOT/sub/\xfe.mp4"
   "ROOT/\xff.jpg"
 
-next: gpaudit db info
+next: gpaudit status

@@ -21,4 +21,4 @@ Media files that cannot be read:
 Sidecars that do not decode, ignored:
   EXPORT/Takeout/Google Photos/gpaudit-2023-11/junk.json
 
-next: gpaudit db info
+next: gpaudit status
