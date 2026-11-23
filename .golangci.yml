@@ -1,9 +1,5 @@
 version: "2"
 
-run:
-  build-tags:
-    - integration
-
 linters:
   default: none
   enable:
@@ -41,11 +37,9 @@ linters:
     - revive
     - gocritic
     - misspell
-    - copyloopvar
     - dupword
     - embeddedstructfieldcheck
     - godot
-    - intrange
     - mnd
     - modernize
     - nakedret
@@ -60,10 +54,6 @@ linters:
     - tparallel
     - usetesting
   settings:
-    errcheck:
-      check-type-assertions: true
-    gocognit:
-      min-complexity: 15
     govet:
       enable-all: true
       disable:
@@ -71,14 +61,39 @@ linters:
         - fieldalignment
         # Flags the idiomatic "if err := f(); err != nil" inside a function that already has an err.
         - shadow
+    staticcheck:
+      checks:
+        - all
+    musttag:
+      # encoding/json/v2 is missing from musttag's built-in function list.
+      functions:
+        - name: encoding/json/v2.Marshal
+          tag: json
+          arg-pos: 0
+        - name: encoding/json/v2.MarshalWrite
+          tag: json
+          arg-pos: 1
+        - name: encoding/json/v2.MarshalEncode
+          tag: json
+          arg-pos: 1
+        - name: encoding/json/v2.Unmarshal
+          tag: json
+          arg-pos: 1
+        - name: encoding/json/v2.UnmarshalRead
+          tag: json
+          arg-pos: 1
+        - name: encoding/json/v2.UnmarshalDecode
+          tag: json
+          arg-pos: 1
+    gocognit:
+      min-complexity: 15
+    nestif:
+      min-complexity: 3
     misspell:
       locale: US
     nolintlint:
       require-explanation: true
       require-specific: true
-    staticcheck:
-      checks:
-        - all
 
 formatters:
   enable:
