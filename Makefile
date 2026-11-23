@@ -1,6 +1,6 @@
-# Pinned so every machine runs the same checks.
-GOLANGCI_LINT_VERSION := v2.15.0
-GOVULNCHECK_VERSION := v1.10.0
+# Major versions only: deps installs the latest release of each, and a major bump is a deliberate change.
+GOLANGCI_LINT_VERSION := v2
+GOVULNCHECK_VERSION := v1
 
 # vet compiles the integration tests too, as lint does through .golangci.yml; test leaves them out because they need exiftool.
 TAGS := integration
