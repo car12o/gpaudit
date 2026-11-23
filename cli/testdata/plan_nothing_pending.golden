@@ -1,0 +1,4 @@
+No file waits for an export.
+
+1 file has no capture time, so no export can cover it.
+next: gpaudit list undated

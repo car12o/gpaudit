@@ -1,0 +1,11 @@
+MONTH    FILES  SIZE
+2021-07      2  38 B
+2021-09      1  20 B
+
+1 file has no capture time, so no export can cover it.
+next: gpaudit list undated
+
+To cover a month, create an album in Google Photos named gpaudit-<month>, such as gpaudit-2021-07,
+holding every item Google Photos shows for that month. Export the album with Google Takeout,
+extract every part of the export into one folder, and import that folder.
+next: gpaudit import FOLDER
