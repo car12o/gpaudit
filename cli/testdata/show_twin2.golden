@@ -1,0 +1,12 @@
+DIR/B/twin2.jpg
+verdict  ambiguous
+rule     other files match the same imported items, and its name does not tell it apart
+root     DIR/B
+kind     photo
+taken    2021-06-03 12:00:00
+size     20 B
+
+Candidates:
+  twin1.jpg (import 1, EXPORT, mobileUpload)
+    https://photos.google.com/photo/twin1.jpg
+    failed: title; passed: kind, capture time; skipped: sub-second, duration, camera, aspect ratio

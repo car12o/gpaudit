@@ -26,7 +26,21 @@ func Path(p string) string {
 // replaced by its Go escape, so that no name can move the cursor, restyle the
 // output or reorder the text.
 func Message(s string) string {
-	if utf8.ValidString(s) && !strings.ContainsFunc(s, func(r rune) bool { return r != '\n' && unsafe(r) }) {
+	return escape(s, func(r rune) bool { return r != '\n' && unsafe(r) })
+}
+
+// Inline formats a value that must stay on one line of a terminal, such as a
+// title or a camera model read from a file: every control character, the
+// line feed included, every character that changes the direction of writing
+// and every byte that is not valid UTF-8 is replaced by its Go escape.
+func Inline(s string) string {
+	return escape(s, unsafe)
+}
+
+// escape replaces by its Go escape every character of s that replace holds
+// for, and every byte that is not valid UTF-8.
+func escape(s string, replace func(rune) bool) string {
+	if utf8.ValidString(s) && !strings.ContainsFunc(s, replace) {
 		return s
 	}
 	var b strings.Builder
@@ -35,7 +49,7 @@ func Message(s string) string {
 		chunk := s[:size]
 		s = s[size:]
 		invalid := r == utf8.RuneError && size == 1
-		if r == '\n' || !invalid && !unsafe(r) {
+		if !invalid && !replace(r) {
 			b.WriteString(chunk)
 			continue
 		}

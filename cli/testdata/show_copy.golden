@@ -1,0 +1,12 @@
+DIR/B/IMG_1 (1).jpg
+verdict  present
+rule     an imported item matches it
+root     DIR/B
+kind     photo
+taken    2021-06-10 12:00:00
+size     19 B
+
+Matched by:
+  IMG_1.jpg (import 1, EXPORT, mobileUpload)
+    https://photos.google.com/photo/IMG_1.jpg
+    passed: kind, capture time, title; skipped: sub-second, duration, camera, aspect ratio

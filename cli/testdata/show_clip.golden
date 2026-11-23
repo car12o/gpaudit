@@ -1,0 +1,9 @@
+DIR/A/clip.mp4
+verdict  undated
+rule     it has no capture time
+root     DIR/A
+kind     video
+taken    none
+size     1 B
+
+No imported item has its capture time or name.

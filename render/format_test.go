@@ -58,6 +58,28 @@ func TestMessage(t *testing.T) {
 	}
 }
 
+func TestInline(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{name: "plain text", in: "Google Pixel 7 é", want: "Google Pixel 7 é"},
+		{name: "a line feed is escaped too", in: "IMG_1.jpg\nverdict present", want: `IMG_1.jpg\nverdict present`},
+		{name: "escape sequences", in: "X\x1b]0;title\a\x1b[2A", want: `X\x1b]0;title\a\x1b[2A`},
+		{name: "direction override", in: "\u202egpj.exe", want: `\u202egpj.exe`},
+		{name: "joined emoji stays", in: "\U0001F468\u200d\U0001F469", want: "\U0001F468\u200d\U0001F469"},
+		{name: "invalid UTF-8", in: "a\xffb", want: `a\xffb`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, render.Inline(tt.in))
+		})
+	}
+}
+
 func TestSize(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

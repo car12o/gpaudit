@@ -41,10 +41,12 @@ func golden(t *testing.T, name, got string) {
 
 // fakeReader classifies a path by its extension: .jpg is a photo, .mp4 a
 // video, .bad unidentified, .odd a name it cannot be given and anything else
-// a known type that is not media. A photo is captured at the time its file
-// holds, written as 2006-01-02T15:04:05, or else at 2021-06-01 12:00; a video
-// at the time its file holds, or never. It records every path it is asked to
-// read.
+// a known type that is not media. A photo or video carries what its file
+// holds: a capture time written as 2006-01-02T15:04:05, then optionally the
+// words subsec=DIGITS, model=NAME and duration=DURATION, the last as
+// time.ParseDuration reads it. A photo whose file holds no capture time
+// is captured at 2021-06-01 12:00, a video never. It records every path it is
+// asked to read.
 type fakeReader struct {
 	read []string
 }
@@ -58,13 +60,16 @@ func (f *fakeReader) Read(_ context.Context, paths []string) (media.Reading, err
 	for _, p := range paths {
 		switch filepath.Ext(p) {
 		case ".jpg":
-			taken := heldTime(p)
-			if taken.IsZero() {
-				taken = time.Date(2021, 6, 1, 12, 0, 0, 0, time.UTC)
+			m := held(p)
+			m.Kind = media.KindPhoto
+			if m.Taken.IsZero() {
+				m.Taken = time.Date(2021, 6, 1, 12, 0, 0, 0, time.UTC)
 			}
-			r.Media[p] = media.Metadata{Kind: media.KindPhoto, Taken: taken}
+			r.Media[p] = m
 		case ".mp4":
-			r.Media[p] = media.Metadata{Kind: media.KindVideo, Taken: heldTime(p)}
+			m := held(p)
+			m.Kind = media.KindVideo
+			r.Media[p] = m
 		case ".bad":
 			r.Unidentified = append(r.Unidentified, p)
 		case ".odd":
@@ -74,17 +79,28 @@ func (f *fakeReader) Read(_ context.Context, paths []string) (media.Reading, err
 	return r, nil
 }
 
-// heldTime returns the capture time the file at path holds, or the zero time.
-func heldTime(path string) time.Time {
+// held returns the metadata the file at path holds for fakeReader.
+func held(path string) media.Metadata {
+	var m media.Metadata
 	b, err := os.ReadFile(filepath.Clean(path))
 	if err != nil {
-		return time.Time{}
+		return m
 	}
-	t, err := time.Parse(fakeTakenLayout, strings.TrimSpace(string(b)))
-	if err != nil {
-		return time.Time{}
+	for i, word := range strings.Fields(string(b)) {
+		if t, err := time.Parse(fakeTakenLayout, word); i == 0 && err == nil {
+			m.Taken = t
+		}
+		if v, ok := strings.CutPrefix(word, "subsec="); ok {
+			m.SubSec = v
+		}
+		if v, ok := strings.CutPrefix(word, "model="); ok {
+			m.Model = v
+		}
+		if v, ok := strings.CutPrefix(word, "duration="); ok {
+			m.Duration, _ = time.ParseDuration(v) // a duration that does not parse reads as none
+		}
 	}
-	return t
+	return m
 }
 
 // tree creates files, given relative to a new directory, and returns its resolved path.
@@ -109,6 +125,8 @@ type gpaudit struct {
 	stdin      string    // what the user types
 	input      io.Reader // standard input, when it is not stdin
 	terminal   bool      // standard input and standard error are terminals
+	stdoutTTY  bool      // standard output is a terminal
+	environ    []string  // environment that says which colors that terminal shows
 	configured bool
 	configDir  string // directory of the config file; "" unless configured
 	loads      int    // how many times a command read the config file
@@ -168,6 +186,7 @@ func (g *gpaudit) runContext(ctx context.Context, args ...string) (stdout, stder
 		StdinTTY:   g.terminal,
 		Stdout:     &out,
 		Stderr:     &errOut,
+		StdoutTerm: render.Terminal{IsTTY: g.stdoutTTY, Environ: g.environ},
 		StderrTerm: render.Terminal{IsTTY: g.terminal},
 		LoadConfig: g.loadConfig,
 		Reader:     g.reader,
