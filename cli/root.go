@@ -76,7 +76,7 @@ func (a *app) rootCommand() *cobra.Command {
 	root.SetErr(a.errOut)
 	root.SetUsageTemplate(render.UsageTemplate(root.UsageTemplate()))
 	root.PersistentFlags().StringVar(&a.flags.db, "db", "", "database `FILE` to use instead of the configured one")
-	root.AddCommand(a.scanCommand(), a.dbCommand())
+	root.AddCommand(a.scanCommand(), a.importCommand(), a.dbCommand())
 	return root
 }
 

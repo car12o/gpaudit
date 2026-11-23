@@ -212,18 +212,20 @@ func (a *app) printScan(path string, res scan.Result) {
 			{Label: "unsupported names", N: len(res.UnsupportedNames), Role: render.Warn},
 		},
 	))
-	a.printPaths("Unidentified files, not indexed:", res.Unidentified)
-	a.printPaths("Files with unsupported names, not indexed:", res.UnsupportedNames)
+	listPaths(a.out, "Unidentified files, not indexed:", res.Unidentified)
+	listPaths(a.out, "Files with unsupported names, not indexed:", res.UnsupportedNames)
 	a.out.Println()
 }
 
-func (a *app) printPaths(title string, paths []string) {
+// listPaths prints to p, after a blank line, title and then each path on a
+// line of its own; it prints nothing when there is no path.
+func listPaths(p *render.Printer, title string, paths []string) {
 	if len(paths) == 0 {
 		return
 	}
-	a.out.Println()
-	a.out.Println(render.Warn.Render(title))
-	for _, p := range paths {
-		a.out.Println("  " + render.Path(p))
+	p.Println()
+	p.Println(render.Warn.Render(title))
+	for _, path := range paths {
+		p.Println("  " + render.Path(path))
 	}
 }

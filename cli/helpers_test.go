@@ -40,8 +40,9 @@ func golden(t *testing.T, name, got string) {
 }
 
 // fakeReader classifies a path by its extension: .jpg is a dated photo, .mp4
-// an undated video, .bad unidentified and anything else a known type that is
-// not media. It records every path it is asked to read.
+// an undated video, .bad unidentified, .odd a name it cannot be given and
+// anything else a known type that is not media. It records every path it is
+// asked to read.
 type fakeReader struct {
 	read []string
 }
@@ -57,6 +58,8 @@ func (f *fakeReader) Read(_ context.Context, paths []string) (media.Reading, err
 			r.Media[p] = media.Metadata{Kind: media.KindVideo}
 		case ".bad":
 			r.Unidentified = append(r.Unidentified, p)
+		case ".odd":
+			r.UnsupportedNames = append(r.UnsupportedNames, p)
 		}
 	}
 	return r, nil

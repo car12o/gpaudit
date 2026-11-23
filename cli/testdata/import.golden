@@ -1,0 +1,24 @@
+Imported EXPORT as import 1
+items with media      4
+sidecar-only          1
+
+unpaired media        1
+unreadable            1
+undecodable sidecars  1
+
+covers                2023-10
+album ranges ignored  2023-11
+
+Sidecars with no media file:
+  EXPORT/Takeout/Google Photos/gpaudit-2023-11/lost.mp4.json
+
+Media files with no sidecar:
+  EXPORT/Takeout/Google Photos/gpaudit-2023-11/alone.jpg
+
+Media files that cannot be read:
+  EXPORT/Takeout/Google Photos/gpaudit-2023-11/damaged.bad
+
+Sidecars that do not decode, ignored:
+  EXPORT/Takeout/Google Photos/gpaudit-2023-11/junk.json
+
+next: gpaudit db info
