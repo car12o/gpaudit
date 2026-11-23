@@ -7,11 +7,12 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/car12o/gpaudit/index"
 	"github.com/car12o/gpaudit/render"
 )
 
 func (a *app) dbCommand() *cobra.Command {
-	forget := group("forget", "Remove part of the index", a.forgetRootCommand())
+	forget := group("forget", "Remove part of the index", a.forgetRootCommand(), a.forgetImportCommand())
 	return group("db", "Show, move or reset the database", a.infoCommand(), a.moveCommand(), forget, a.resetCommand())
 }
 
@@ -34,7 +35,7 @@ func group(use, short string, subcommands ...*cobra.Command) *cobra.Command {
 func (a *app) infoCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "info",
-		Short: "Show the database location, its size and the registered roots",
+		Short: "Show the database location, its size, the registered roots and the imports",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return a.info(cmd.Context())
@@ -52,6 +53,10 @@ func (a *app) info(ctx context.Context) (err error) {
 	if err != nil {
 		return err
 	}
+	imports, err := db.Imports(ctx)
+	if err != nil {
+		return err
+	}
 	st, err := os.Stat(loc.Path)
 	if err != nil {
 		return err
@@ -61,19 +66,22 @@ func (a *app) info(ctx context.Context) (err error) {
 		{"size", render.Size(st.Size())},
 	}))
 	a.out.Println()
+	a.printRoots(roots)
+	a.out.Println()
+	a.printImports(imports)
+	return nil
+}
+
+func (a *app) printRoots(roots []index.Root) {
 	if len(roots) == 0 {
 		a.out.Println("No roots are registered.")
 		a.out.Println(render.Hint("gpaudit scan DIR"))
-		return nil
+		return
 	}
 	rows := make([][]string, len(roots))
 	for i, r := range roots {
-		undated := render.Number(r.Undated)
-		if r.Undated > 0 {
-			undated = render.Warn.Render(undated)
-		}
 		rows[i] = []string{
-			render.Path(r.Path), render.Number(r.Photos), render.Number(r.Videos), undated,
+			render.Path(r.Path), render.Number(r.Photos), render.Number(r.Videos), warnCount(r.Undated),
 			r.ScannedAt.Local().Format("2006-01-02 15:04"),
 		}
 	}
@@ -84,5 +92,38 @@ func (a *app) info(ctx context.Context) (err error) {
 		{Header: "UNDATED", Align: render.Right},
 		{Header: "SCANNED"},
 	}, rows))
-	return nil
+}
+
+func (a *app) printImports(imports []index.ImportSummary) {
+	if len(imports) == 0 {
+		a.out.Println("No exports are imported.")
+		a.out.Println(render.Hint("gpaudit import DIR"))
+		return
+	}
+	rows := make([][]string, len(imports))
+	for i, imp := range imports {
+		rows[i] = []string{
+			render.Number(int(imp.ID)), render.Path(imp.Source), ranges(imp.Covered), render.Number(imp.Items),
+			warnCount(imp.OrphanSidecars), warnCount(imp.UnpairedMedia), warnCount(imp.UnreadableMedia),
+			imp.ImportedAt.Local().Format("2006-01-02 15:04"),
+		}
+	}
+	a.out.Println(render.Table([]render.Column{
+		{Header: "IMPORT", Align: render.Right},
+		{Header: "SOURCE"},
+		{Header: "COVERS"},
+		{Header: "ITEMS", Align: render.Right},
+		{Header: "SIDECAR-ONLY", Align: render.Right},
+		{Header: "UNPAIRED", Align: render.Right},
+		{Header: "UNREADABLE", Align: render.Right},
+		{Header: "IMPORTED"},
+	}, rows))
+}
+
+// warnCount formats n, styled as a warning when it is not zero.
+func warnCount(n int) string {
+	if n == 0 {
+		return render.Number(n)
+	}
+	return render.Warn.Render(render.Number(n))
 }

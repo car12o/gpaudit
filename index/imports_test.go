@@ -3,6 +3,7 @@ package index_test
 import (
 	"database/sql"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -219,10 +220,10 @@ func TestDB_LocalMedia(t *testing.T) {
 	}, got)
 }
 
-// TestOpen_upgradesSchema1 opens a database that only the first migration
-// built, as the previous release left it.
-func TestOpen_upgradesSchema1(t *testing.T) {
-	t.Parallel()
+// schema1DB creates a database that only the first migration built, as the
+// previous release left it, holding one root with one photo, and returns its path.
+func schema1DB(t *testing.T) string {
+	t.Helper()
 	path := filepath.Join(t.TempDir(), "gpaudit.db")
 	first, err := os.ReadFile(filepath.Join("migrations", "0001_schema.sql"))
 	require.NoError(t, err)
@@ -237,6 +238,13 @@ func TestOpen_upgradesSchema1(t *testing.T) {
 		INSERT INTO local_file (root_id, path, size, mtime_ns, kind, taken) VALUES (1, '/r/a.jpg', 10, 1, 'photo', '2021-06-01T12:00:00')`)
 	require.NoError(t, errors.Join(err, conn.Close()))
 	require.Equal(t, int64(1), rawQuery[int64](t, path, `SELECT MAX(version_id) FROM goose_db_version`))
+	return path
+}
+
+// TestOpen_upgradesSchema1 opens a database at the previous release's schema.
+func TestOpen_upgradesSchema1(t *testing.T) {
+	t.Parallel()
+	path := schema1DB(t)
 
 	db, err := index.Open(t.Context(), path)
 	require.NoError(t, err)
@@ -250,4 +258,59 @@ func TestOpen_upgradesSchema1(t *testing.T) {
 	imports, err := db.Imports(t.Context())
 	require.NoError(t, err)
 	assert.Len(t, imports, 1)
+}
+
+func TestOpenReadOnly(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	t.Run("a current database", func(t *testing.T) {
+		t.Parallel()
+		path := populated(t)
+		db, err := index.OpenReadOnly(ctx, path)
+		require.NoError(t, err)
+		t.Cleanup(func() { assert.NoError(t, db.Close()) })
+		paths, err := db.RootPaths(ctx)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"/r"}, paths)
+		_, err = db.AddImport(ctx, index.Import{Source: "/ext", ImportedAt: time.Now(), Covered: months(t, "2023-10")})
+		require.ErrorContains(t, err, "readonly", "nothing can be written")
+	})
+	t.Run("a missing file is not created", func(t *testing.T) {
+		t.Parallel()
+		path := filepath.Join(t.TempDir(), "gpaudit.db")
+		_, err := index.OpenReadOnly(ctx, path)
+		require.ErrorIs(t, err, fs.ErrNotExist)
+		assert.NoFileExists(t, path)
+	})
+	t.Run("an older schema is not migrated", func(t *testing.T) {
+		t.Parallel()
+		path := schema1DB(t)
+		_, err := index.OpenReadOnly(ctx, path)
+		require.ErrorContains(t, err, "database schema version 1 is not this gpaudit's (2)")
+		assert.Equal(t, int64(1), rawQuery[int64](t, path, `SELECT MAX(version_id) FROM goose_db_version`))
+	})
+	t.Run("a newer schema", func(t *testing.T) {
+		t.Parallel()
+		path := populated(t)
+		_ = rawQuery[int64](t, path, `INSERT INTO goose_db_version (version_id, is_applied) VALUES (7, 1) RETURNING version_id`)
+		_, err := index.OpenReadOnly(ctx, path)
+		require.ErrorContains(t, err, "database schema version 7 is not this gpaudit's")
+	})
+	t.Run("another program's database", func(t *testing.T) {
+		t.Parallel()
+		path := foreignDB(t)
+		_, err := index.OpenReadOnly(ctx, path)
+		require.ErrorContains(t, err, "not a gpaudit database")
+		assert.Equal(t, 1, rawQuery[int](t, path, `SELECT COUNT(*) FROM sqlite_master`))
+	})
+	t.Run("an empty file", func(t *testing.T) {
+		t.Parallel()
+		path := filepath.Join(t.TempDir(), "gpaudit.db")
+		require.NoError(t, os.WriteFile(path, nil, 0o600))
+		_, err := index.OpenReadOnly(ctx, path)
+		require.ErrorContains(t, err, "not a gpaudit database")
+		info, err := os.Stat(path)
+		require.NoError(t, err)
+		assert.Zero(t, info.Size(), "it stays empty")
+	})
 }

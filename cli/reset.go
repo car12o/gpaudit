@@ -36,7 +36,8 @@ func (a *app) reset(ctx context.Context, yes approval) error {
 	if _, err := loc.Find(); err != nil {
 		return err
 	}
-	question := fmt.Sprintf("Replace the database at %s with an empty one?", render.Path(loc.Path))
+	question := fmt.Sprintf("Replace the database at %s with an empty one? Its imports are lost, and cannot be rebuilt once their exports are deleted.",
+		render.Path(loc.Path))
 	if ok, err := a.approve(ctx, yes, question); !ok || err != nil {
 		return err
 	}

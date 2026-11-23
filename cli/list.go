@@ -33,6 +33,7 @@ func (a *app) listCommand() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&flags.period, "period", "", "only files captured in `RANGE`: YYYY, YYYY-MM or YYYY-MM..YYYY-MM")
 	cmd.Flags().StringVar(&flags.root, "root", "", "only files under the registered root `DIR`")
+	_ = cmd.RegisterFlagCompletionFunc("root", a.completeRoots) // fails only for a flag that does not exist
 	return cmd
 }
 

@@ -106,3 +106,15 @@ func TestDBReset_configuredDatabaseMissing(t *testing.T) {
 		assert.NoFileExists(t, moved)
 	}
 }
+
+func TestDBReset_questionNamesImports(t *testing.T) {
+	t.Parallel()
+	g := newGpaudit(t)
+	_, _, err := g.run("scan", tree(t, "a.jpg"))
+	require.NoError(t, err)
+	g.stdin, g.terminal = "n\n", true
+	_, stderr, err := g.run("db", "reset")
+	require.NoError(t, err)
+	assert.Equal(t, "Replace the database at "+g.db+" with an empty one? "+
+		"Its imports are lost, and cannot be rebuilt once their exports are deleted. [y/N] ", stderr)
+}

@@ -42,7 +42,7 @@ func copyDB(ctx context.Context, from, to string) (err error) {
 			err = errors.Join(err, removeIfExists(to)) // reserve created to, so it is this copy's to remove
 		}
 	}()
-	src, err := sql.Open("sqlite", dsn(from))
+	src, err := sql.Open("sqlite", dsn(from, "rw"))
 	if err != nil {
 		return err
 	}

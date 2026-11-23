@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
+	"strconv"
 
 	"github.com/spf13/cobra"
 
@@ -16,9 +18,10 @@ import (
 func (a *app) forgetRootCommand() *cobra.Command {
 	var yes approval
 	cmd := &cobra.Command{
-		Use:   "root DIR",
-		Short: "Remove a root and its files from the index; DIR need not exist",
-		Args:  cobra.ExactArgs(1),
+		Use:               "root DIR",
+		Short:             "Remove a root and its files from the index; DIR need not exist",
+		Args:              cobra.ExactArgs(1),
+		ValidArgsFunction: a.completeRootArg,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return a.forgetRoot(cmd.Context(), args[0], yes)
 		},
@@ -83,4 +86,53 @@ func findRoot(ctx context.Context, db *index.DB, paths []string) (index.Root, er
 		}
 	}
 	return index.Root{}, index.ErrUnknownRoot
+}
+
+func (a *app) forgetImportCommand() *cobra.Command {
+	var yes approval
+	cmd := &cobra.Command{
+		Use:               "import ID",
+		Short:             "Remove an import, its coverage and its items from the index; gpaudit db info lists the ids",
+		Long:              "Remove an import, its coverage and its items from the index. An import cannot be rebuilt once its export is deleted.",
+		Args:              cobra.ExactArgs(1),
+		ValidArgsFunction: a.completeImports,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return a.forgetImport(cmd.Context(), args[0], yes)
+		},
+	}
+	cmd.Flags().BoolVar(&yes.given, "yes", false, "do not ask for confirmation")
+	return cmd
+}
+
+func (a *app) forgetImport(ctx context.Context, arg string, yes approval) (err error) {
+	id, err := strconv.ParseInt(arg, 10, 64)
+	if err != nil {
+		return fmt.Errorf("%q is not an import id; gpaudit db info lists them", arg)
+	}
+	db, _, err := a.openIndex(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, db.Close()) }()
+	imports, err := db.Imports(ctx)
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(imports, func(imp index.ImportSummary) bool { return imp.ID == id })
+	if i < 0 {
+		return fmt.Errorf("import %d is not recorded; gpaudit db info lists them", id)
+	}
+	imp := imports[i]
+	n := imp.Items + imp.OrphanSidecars
+	question := fmt.Sprintf("Forget import %d of %s, covering %s, and its %s %s? It cannot be rebuilt once its export is deleted.",
+		imp.ID, render.Path(imp.Source), ranges(imp.Covered), render.Number(n), plural(n, "item", "items"))
+	if ok, err := a.approve(ctx, yes, question); !ok || err != nil {
+		return err
+	}
+	if err := db.ForgetImport(ctx, id); err != nil {
+		return err
+	}
+	a.out.Println(render.Good.Render("Forgot") + " import " + render.Number(int(id)) + " of " + render.Info.Render(render.Path(imp.Source)))
+	a.out.Println(render.Hint("gpaudit status"))
+	return nil
 }

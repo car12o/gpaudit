@@ -74,3 +74,31 @@ func TestDBInfo_anotherProgramsDatabase(t *testing.T) {
 		assert.Equal(t, before, content(t, g.db), "%v", args)
 	}
 }
+
+func TestDBInfo_imports(t *testing.T) {
+	t.Parallel()
+	g := newGpaudit(t)
+	export := takeoutTree(t, "a.jpg", "a.jpg.json", "lost.mp4.json", "gpaudit-2023-10/b.jpg", "gpaudit-2023-10/b.jpg.json")
+	_, _, err := g.run("import", export, "--incomplete")
+	require.NoError(t, err)
+
+	stdout, _, err := g.run("db", "info")
+	require.NoError(t, err)
+	out := squeeze(stdout)
+	assert.Contains(t, out, "No roots are registered.\nnext: gpaudit scan DIR\n\n", "imports are shown without roots")
+	assert.Contains(t, out, "IMPORT SOURCE COVERS ITEMS SIDECAR-ONLY UNPAIRED UNREADABLE IMPORTED\n")
+	assert.Contains(t, out, "1 "+export+" 2023-10 2 1 0 0 ")
+
+	_, _, err = g.run("scan", tree(t, "c.jpg"))
+	require.NoError(t, err)
+	stdout, _, err = g.run("db", "info")
+	require.NoError(t, err)
+	out = squeeze(stdout)
+	assert.Contains(t, out, "ROOT PHOTOS VIDEOS UNDATED SCANNED\n")
+	assert.Contains(t, out, "1 "+export+" 2023-10 2 1 0 0 ")
+
+	empty := newGpaudit(t)
+	stdout, _, err = empty.run("db", "info")
+	require.NoError(t, err)
+	assert.Contains(t, stdout, "No exports are imported.\nnext: gpaudit import DIR\n")
+}
