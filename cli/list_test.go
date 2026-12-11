@@ -60,6 +60,7 @@ func TestList(t *testing.T) {
 		want []string
 	}{
 		{name: "present", args: []string{"present"}, want: []string{path("A/match.jpg"), path("B/twin1.jpg")}},
+		{name: "shared", args: []string{"shared"}, want: []string{path("A/friend.jpg")}},
 		{name: "missing", args: []string{"missing"}, want: []string{path("A/lost.jpg")}},
 		{name: "ambiguous", args: []string{"ambiguous"}, want: []string{path("B/twin2.jpg")}},
 		{name: "undated", args: []string{"undated"}, want: []string{path("A/clip.mp4")}},
@@ -111,7 +112,7 @@ func TestList_errors(t *testing.T) {
 		args    []string
 		wantErr string
 	}{
-		{name: "an unknown verdict", args: []string{"lost"}, wantErr: `"lost" is not a verdict: use present, missing, pending, ambiguous or undated`},
+		{name: "an unknown verdict", args: []string{"lost"}, wantErr: `"lost" is not a verdict: use present, shared, missing, pending, ambiguous or undated`},
 		{name: "a bad period", args: []string{"missing", "--period", "June"}, wantErr: `--period: "June" is not a range`},
 		{name: "an unknown root", args: []string{"missing", "--root", a.export}, wantErr: a.export + " is not a registered root"},
 	}
@@ -134,6 +135,6 @@ func TestList_completion(t *testing.T) {
 	g := newGpaudit(t)
 	stdout, _, err := g.run("__complete", "list", "")
 	require.NoError(t, err)
-	assert.Equal(t, "present\nmissing\npending\nambiguous\nundated\n:4\n", stdout)
+	assert.Equal(t, "present\nshared\nmissing\npending\nambiguous\nundated\n:4\n", stdout)
 	assert.NoFileExists(t, g.db, "completing a verdict opens no database")
 }

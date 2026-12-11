@@ -51,7 +51,7 @@ func (a *app) plan(ctx context.Context) error {
 			}
 		case audit.VerdictUndated:
 			undated++
-		case audit.VerdictUnknown, audit.VerdictPresent, audit.VerdictMissing, audit.VerdictAmbiguous:
+		case audit.VerdictUnknown, audit.VerdictPresent, audit.VerdictShared, audit.VerdictMissing, audit.VerdictAmbiguous:
 		}
 	}
 	a.printMonths(byMonth)

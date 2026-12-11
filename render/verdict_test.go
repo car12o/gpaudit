@@ -39,6 +39,17 @@ func TestPercent(t *testing.T) {
 	assert.Equal(t, "0.0%", render.Percent(0, 0))
 }
 
+func TestVerdictRole(t *testing.T) {
+	t.Parallel()
+	looks := make(map[string]audit.Verdict)
+	for _, v := range audit.Verdicts {
+		look := render.VerdictRole(v).Render("x")
+		other, taken := looks[look]
+		assert.False(t, taken, "%s looks like %s", v, other)
+		looks[look] = v
+	}
+}
+
 func TestVerdictCount(t *testing.T) {
 	t.Parallel()
 	for _, v := range audit.Verdicts {

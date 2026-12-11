@@ -13,7 +13,7 @@ import (
 func TestShow_output(t *testing.T) {
 	t.Parallel()
 	a := newAudited(t)
-	for _, name := range []string{"A/match.jpg", "B/twin2.jpg", "A/lost.jpg", "A/clip.mp4"} {
+	for _, name := range []string{"A/match.jpg", "A/friend.jpg", "B/twin2.jpg", "A/lost.jpg", "A/clip.mp4"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			stdout, stderr, err := a.g.run("show", filepath.Join(a.dir, name))
@@ -42,6 +42,28 @@ func TestShow_nearMiss(t *testing.T) {
 	assert.Contains(t, squeeze(stdout), "verdict missing\n")
 	assert.Contains(t, stdout, "Imported items with its capture time or name:\n  IMG_1.jpg (import 1, "+export+", mobileUpload)\n")
 	assert.Contains(t, stdout, "    failed: camera; passed: kind, capture time, title; skipped: sub-second, duration, aspect ratio\n")
+}
+
+// TestShow_sharedBesideOwn shows a present file that an item someone else
+// added matches too: that item says so, and the user's own does not.
+func TestShow_sharedBesideOwn(t *testing.T) {
+	t.Parallel()
+	dir := datedTree(t, map[string]string{"IMG_1.jpg": "2021-06-10T12:00:00"})
+	export := takeoutTree(t,
+		"IMG_1.jpg=2021-06-10T12:00:00", "IMG_1.jpg.json",
+		"copy.jpg=2021-06-10T12:00:00", "copy.jpg.json="+sidecarFrom("copy.jpg", "fromSharedAlbum"),
+	)
+	g := newGpaudit(t)
+	_, _, err := g.run("scan", dir)
+	require.NoError(t, err)
+	_, _, err = g.run("import", export, "--covers", "2021-06")
+	require.NoError(t, err)
+
+	stdout, _, err := g.run("show", filepath.Join(dir, "IMG_1.jpg"))
+	require.NoError(t, err)
+	assert.Contains(t, squeeze(stdout), "verdict present\n")
+	assert.Contains(t, stdout, "  IMG_1.jpg (import 1, "+export+", mobileUpload)\n")
+	assert.Contains(t, stdout, "  copy.jpg (import 1, "+export+", fromSharedAlbum, added by someone else)\n")
 }
 
 // TestShow_copy shows a copy whose own name is not the item's title: the

@@ -88,6 +88,7 @@ const (
 	Bad                 // a failure
 	Warn                // needs attention
 	Info                // names and paths
+	Note                // worth knowing, nothing to do
 	Muted               // secondary detail
 	Heading             // a section title
 )
@@ -98,6 +99,7 @@ var roleStyles = map[Role]lipgloss.Style{
 	Bad:     lipgloss.NewStyle().Foreground(lipgloss.Red).Bold(true),
 	Warn:    lipgloss.NewStyle().Foreground(lipgloss.Yellow),
 	Info:    lipgloss.NewStyle().Foreground(lipgloss.Cyan),
+	Note:    lipgloss.NewStyle().Foreground(lipgloss.Magenta),
 	Muted:   lipgloss.NewStyle().Faint(true),
 	Heading: lipgloss.NewStyle().Bold(true),
 }

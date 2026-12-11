@@ -69,8 +69,10 @@ type judged struct {
 var (
 	present     = judged{audit.VerdictPresent, audit.ReasonMatched}
 	named       = judged{audit.VerdictPresent, audit.ReasonNamedInGroup}
+	shared      = judged{audit.VerdictShared, audit.ReasonAddedByOthers}
+	namedShared = judged{audit.VerdictShared, audit.ReasonNamedAddedByOthers}
 	unconfirmed = judged{audit.VerdictAmbiguous, audit.ReasonUnconfirmed}
-	shared      = judged{audit.VerdictAmbiguous, audit.ReasonSharedMatch}
+	unnamed     = judged{audit.VerdictAmbiguous, audit.ReasonUnnamedInGroup}
 	candidate   = judged{audit.VerdictAmbiguous, audit.ReasonTitleCandidate}
 	undatedName = judged{audit.VerdictAmbiguous, audit.ReasonUndatedTitle}
 	undated     = judged{audit.VerdictUndated, audit.ReasonUndated}
@@ -85,6 +87,9 @@ func TestJudge(t *testing.T) {
 	shot := photo("/r/DJI_0500.JPG")
 	noSubSec := func(f *media.File) { f.SubSec = "" }
 	noSubSecItem := func(r *audit.RemoteItem) { r.SubSec = "" }
+	from := func(origin string) func(*audit.RemoteItem) {
+		return func(r *audit.RemoteItem) { r.Origin = origin }
+	}
 	tests := []struct {
 		name    string
 		local   []media.File
@@ -167,10 +172,10 @@ func TestJudge(t *testing.T) {
 			remote: []audit.RemoteItem{stored("a.jpg", shot.Metadata)}, want: []judged{undatedName, undated}},
 		{name: "two files sharing one match, the first named after it",
 			local:  []media.File{with(photo("/r/a.jpg"), noSubSec), with(photo("/r/b.jpg"), func(f *media.File) { f.SubSec, f.Size = "", 200 })},
-			remote: []audit.RemoteItem{with(stored("A.JPG", shot.Metadata), noSubSecItem)}, want: []judged{named, shared}},
+			remote: []audit.RemoteItem{with(stored("A.JPG", shot.Metadata), noSubSecItem)}, want: []judged{named, unnamed}},
 		{name: "two files sharing one match, the second named after it",
 			local:  []media.File{with(photo("/r/b.jpg"), func(f *media.File) { f.SubSec, f.Size = "", 200 }), with(photo("/r/a.jpg"), noSubSec)},
-			remote: []audit.RemoteItem{with(stored("a.jpg", shot.Metadata), noSubSecItem)}, want: []judged{shared, named}},
+			remote: []audit.RemoteItem{with(stored("a.jpg", shot.Metadata), noSubSecItem)}, want: []judged{unnamed, named}},
 		{name: "a group paired by name",
 			local: []media.File{with(photo("/r/DJI_0715.JPG"), noSubSec), with(photo("/r/DJI_0716.JPG"), func(f *media.File) { f.SubSec, f.Size = "", 200 })},
 			remote: []audit.RemoteItem{
@@ -179,7 +184,7 @@ func TestJudge(t *testing.T) {
 			want: []judged{named, named}},
 		{name: "two group members with the same name",
 			local:  []media.File{photo("/r/x/DJI_0001.JPG"), with(photo("/s/y/DJI_0001.JPG"), func(f *media.File) { f.Size = 200 })},
-			remote: []audit.RemoteItem{stored("DJI_0001.JPG", shot.Metadata)}, want: []judged{shared, shared}},
+			remote: []audit.RemoteItem{stored("DJI_0001.JPG", shot.Metadata)}, want: []judged{unnamed, unnamed}},
 		// The first and the last file share no item, and are grouped through the
 		// middle one, which matches an item of each: the name they share then
 		// tells neither apart.
@@ -193,12 +198,64 @@ func TestJudge(t *testing.T) {
 				stored("a.jpg", shot.Metadata),
 				stored("b.jpg", with(shot.Metadata, func(m *media.Metadata) { m.SubSec = "060" })),
 			},
-			want: []judged{shared, named, shared}},
+			want: []judged{unnamed, named, unnamed}},
 		{name: "files told apart by sub-second are not grouped",
 			local:  []media.File{photo("/r/a.jpg"), with(photo("/r/b.jpg"), func(f *media.File) { f.SubSec, f.Size = "060", 200 })},
 			remote: []audit.RemoteItem{stored("x.jpg", shot.Metadata)}, covered: []string{"2023-10"}, want: []judged{present, missing}},
 		{name: "one video stored twice", local: []media.File{clip},
 			remote: []audit.RemoteItem{stored("a.mp4", clip.Metadata), stored("b.mp4", clip.Metadata)}, want: []judged{present}},
+
+		// Items that someone else added.
+		{name: "a match from a shared album", local: []media.File{clip},
+			remote: []audit.RemoteItem{with(stored("a.mp4", clip.Metadata), from("fromSharedAlbum"))}, want: []judged{shared}},
+		{name: "a match from partner sharing", local: []media.File{clip},
+			remote: []audit.RemoteItem{with(stored("a.mp4", clip.Metadata), from("fromPartnerSharing"))}, want: []judged{shared}},
+		{name: "two matches that someone else added", local: []media.File{clip},
+			remote: []audit.RemoteItem{
+				with(stored("a.mp4", clip.Metadata), from("fromSharedAlbum")), with(stored("b.mp4", clip.Metadata), from("fromPartnerSharing")),
+			},
+			want: []judged{shared}},
+		{name: "a match that someone else added beside the user's own", local: []media.File{clip},
+			remote: []audit.RemoteItem{with(stored("a.mp4", clip.Metadata), from("fromSharedAlbum")), stored("b.mp4", clip.Metadata)},
+			want:   []judged{present}},
+		{name: "a match of unknown origin", local: []media.File{clip},
+			remote: []audit.RemoteItem{with(stored("a.mp4", clip.Metadata), from(""))}, want: []judged{present}},
+		{name: "a match that someone else added, unconfirmed", local: []media.File{shot},
+			remote: []audit.RemoteItem{with(with(stored("renamed.jpg", shot.Metadata), noSubSecItem), from("fromSharedAlbum"))},
+			want:   []judged{unconfirmed}},
+		{name: "two files sharing one match that someone else added, the first named after it",
+			local:  []media.File{with(photo("/r/a.jpg"), noSubSec), with(photo("/r/b.jpg"), func(f *media.File) { f.SubSec, f.Size = "", 200 })},
+			remote: []audit.RemoteItem{with(with(stored("A.JPG", shot.Metadata), noSubSecItem), from("fromSharedAlbum"))},
+			want:   []judged{namedShared, unnamed}},
+		{name: "a group paired by name, one item someone else's",
+			local: []media.File{with(photo("/r/DJI_0715.JPG"), noSubSec), with(photo("/r/DJI_0716.JPG"), func(f *media.File) { f.SubSec, f.Size = "", 200 })},
+			remote: []audit.RemoteItem{
+				with(stored("DJI_0715.JPG", shot.Metadata), noSubSecItem),
+				with(with(stored("DJI_0716.JPG", shot.Metadata), noSubSecItem), from("fromSharedAlbum")),
+			},
+			want: []judged{named, namedShared}},
+		{name: "a confirmed match that someone else added beside an unconfirmed one of the user's own", local: []media.File{with(shot, noSubSec)},
+			remote: []audit.RemoteItem{
+				with(with(stored("DJI_0500.JPG", shot.Metadata), noSubSecItem), from("fromSharedAlbum")),
+				with(stored("renamed.jpg", shot.Metadata), noSubSecItem),
+			},
+			want: []judged{shared}},
+		{name: "two matches confirmed by sub-second, one of them the user's own", local: []media.File{shot},
+			remote: []audit.RemoteItem{with(stored("DJI_0500.JPG", shot.Metadata), from("fromSharedAlbum")), stored("renamed.jpg", shot.Metadata)},
+			want:   []judged{present}},
+		// The first file is told apart by the title of an item that only the
+		// second matches, for its camera model: none of its own matches is
+		// confirmed, so all of them decide.
+		{name: "a file named after an item it does not match, its one match someone else's",
+			local: []media.File{
+				with(photo("/r/a.jpg"), noSubSec),
+				with(photo("/r/b.jpg"), func(f *media.File) { f.SubSec, f.Size, f.Make, f.Model = "", 200, "", "" }),
+			},
+			remote: []audit.RemoteItem{
+				with(stored("x.jpg", with(shot.Metadata, func(m *media.Metadata) { m.SubSec, m.Make, m.Model = "", "", "" })), from("fromSharedAlbum")),
+				stored("a.jpg", with(shot.Metadata, func(m *media.Metadata) { m.SubSec, m.Model = "", "FC0000" })),
+			},
+			want: []judged{namedShared, unnamed}},
 
 		// Candidates.
 		{name: "a sidecar-only item 13 hours away", local: []media.File{shot}, covered: []string{"2023-10"},
@@ -235,6 +292,21 @@ func TestJudge(t *testing.T) {
 			remote: []audit.RemoteItem{stored("a.mp4", clip.Metadata), sidecarOnly("a.mp4", at)}, want: []judged{present}},
 		{name: "one link in two imports, media last", local: []media.File{clip},
 			remote: []audit.RemoteItem{sidecarOnly("a.mp4", at), stored("a.mp4", clip.Metadata)}, want: []judged{present}},
+		{name: "one link in two imports, the origin in the first", local: []media.File{clip},
+			remote: []audit.RemoteItem{with(stored("a.mp4", clip.Metadata), from("fromSharedAlbum")), with(stored("a.mp4", clip.Metadata), from(""))},
+			want:   []judged{shared}},
+		{name: "one link in two imports, the origin in the second", local: []media.File{clip},
+			remote: []audit.RemoteItem{with(stored("a.mp4", clip.Metadata), from("")), with(stored("a.mp4", clip.Metadata), from("fromSharedAlbum"))},
+			want:   []judged{shared}},
+		{name: "one link in two imports, the user's own origin in the first", local: []media.File{clip},
+			remote: []audit.RemoteItem{stored("a.mp4", clip.Metadata), with(stored("a.mp4", clip.Metadata), from("fromSharedAlbum"))},
+			want:   []judged{present}},
+		{name: "one link in two imports, the user's own origin in the second", local: []media.File{clip},
+			remote: []audit.RemoteItem{with(stored("a.mp4", clip.Metadata), from("fromSharedAlbum")), stored("a.mp4", clip.Metadata)},
+			want:   []judged{present}},
+		{name: "one link in two imports, the origin with the sidecar alone", local: []media.File{clip},
+			remote: []audit.RemoteItem{with(sidecarOnly("a.mp4", at), from("fromSharedAlbum")), with(stored("a.mp4", clip.Metadata), from(""))},
+			want:   []judged{shared}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -278,6 +350,28 @@ func TestJudge_evidence(t *testing.T) {
 	findings = audit.Judge([]media.File{clip}, []audit.RemoteItem{unlinked, again, larger}, nil)
 	assert.Equal(t, []audit.RemoteItem{unlinked, larger}, findings[0].Remote,
 		"items without a link are one when title, capture times and size are equal")
+}
+
+func TestRemoteItem_Shared(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		origin string
+		want   bool
+	}{
+		{name: "a shared album", origin: "fromSharedAlbum", want: true},
+		{name: "partner sharing", origin: "fromPartnerSharing", want: true},
+		{name: "a mobile upload", origin: "mobileUpload"},
+		{name: "a web upload", origin: "webUpload"},
+		{name: "a composition", origin: "composition"},
+		{name: "no origin", origin: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, audit.RemoteItem{Origin: tt.origin}.Shared())
+		})
+	}
 }
 
 func TestMonthsOf(t *testing.T) {
@@ -369,5 +463,5 @@ func TestParseVerdict(t *testing.T) {
 		assert.Equal(t, v, got)
 	}
 	_, err := audit.ParseVerdict("unknown")
-	require.ErrorContains(t, err, `"unknown" is not a verdict`)
+	require.EqualError(t, err, `"unknown" is not a verdict: use present, shared, missing, pending, ambiguous or undated`)
 }

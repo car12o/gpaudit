@@ -1,4 +1,4 @@
-MONTH            PRESENT  MISSING  PENDING  AMBIGUOUS  UNDATED  TOTAL
-2021-06                2        1        0          1        0      4
-2021-07                0        0        1          0        0      1
-no capture time        0        0        0          0        1      1
+MONTH            PRESENT  SHARED  MISSING  PENDING  AMBIGUOUS  UNDATED  TOTAL
+2021-06                2       1        1        0          1        0      5
+2021-07                0       0        0        1          0        0      1
+no capture time        0       0        0        0          0        1      1
