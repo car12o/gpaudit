@@ -21,7 +21,11 @@ gpaudit keeps that index, imports Takeout exports one batch of months at a time,
 
 ## Install
 
-From a checkout of this repository:
+```sh
+go install github.com/car12o/gpaudit/cmd/gpaudit@latest
+```
+
+Or, from a checkout of this repository:
 
 ```sh
 go install ./cmd/gpaudit
