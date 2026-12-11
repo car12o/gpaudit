@@ -2,7 +2,7 @@
 
 `gpaudit` finds which local photos and videos are not yet in Google Photos.
 
-Google Photos' Storage saver re-encodes every upload, so a local file and its stored copy share neither bytes, size nor hash. Since 31 March 2025 the Google Photos Library API only returns media an app uploaded itself, so tools such as `rclone` and `gphotos-sync` can no longer list a library. What remains is to compare local files against Google Takeout exports by the capture metadata embedded in each file, which needs an index of the local files that survives between exports.
+Google Photos' Storage saver re-encodes every upload, so a local file and its stored copy share neither bytes, size nor hash. Since 31 March 2025 the Google Photos Library API only returns media an app uploaded itself, so a library can no longer be listed through it. What remains is to compare local files against Google Takeout exports by the capture metadata embedded in each file, which needs an index of the local files that survives between exports.
 
 This release builds and maintains that local index. Comparing it against a Takeout export is not implemented yet.
 
@@ -11,10 +11,11 @@ This release builds and maintains that local index. Comparing it against a Takeo
 - Linux. gpaudit is not tested on other systems and does not run on Windows.
 - [ExifTool](https://exiftool.org) 12.38 or later on `PATH`. gpaudit runs it to read each file's type and capture metadata, and refuses an older one: before 12.38, ExifTool runs a file name that ends in `|` as a command. Check it with:
 
-  ```console
-  $ exiftool -ver
-  13.55
+  ```sh
+  exiftool -ver
   ```
+
+  It prints the version, such as `13.55`.
 
 - Go 1.27 or later, to build gpaudit.
 
@@ -22,8 +23,8 @@ This release builds and maintains that local index. Comparing it against a Takeo
 
 From a checkout of this repository:
 
-```console
-$ go install ./cmd/gpaudit
+```sh
+go install ./cmd/gpaudit
 ```
 
 The binary lands in `$(go env GOBIN)`, or `$(go env GOPATH)/bin` when `GOBIN` is unset; that directory must be on your `PATH`.
@@ -107,8 +108,8 @@ next: gpaudit scan DIR...
 
 - The database is the file `--db FILE` names; else the location `db move` saved in `$XDG_CONFIG_HOME/gpaudit/config.json` (`~/.config/gpaudit/config.json`); else `$XDG_DATA_HOME/gpaudit/gpaudit.db` (`~/.local/share/gpaudit/gpaudit.db`).
 
-  ```console
-  $ gpaudit --db ~/trial.db scan ~/Pictures/Camera
+  ```sh
+  gpaudit --db ~/trial.db scan ~/Pictures/Camera
   ```
 
 - gpaudit creates a missing database only at the default location or where `--db` names it. If the database saved in `config.json` is missing, for example because its drive is not mounted, gpaudit stops with an error rather than start an empty one there.
@@ -121,9 +122,9 @@ Colors and bold text are used only when the output is a terminal and `NO_COLOR` 
 
 ## Development
 
-```console
-$ make deps
-$ make
+```sh
+make deps
+make
 ```
 
 `make deps` downloads the Go modules and installs the latest golangci-lint 2.x and govulncheck 1.x with `go install`, into the same directory as `gpaudit` (see [Install](#install)) and replacing any other version there. It does not install ExifTool. `make` runs `go vet`, `golangci-lint` and the tests with the race detector. The other targets:
@@ -132,13 +133,3 @@ $ make
 - `make generate` rewrites the `stringer` output.
 - `make test-integration` also runs the integration tests, which run the real `exiftool`.
 - `make vuln` checks the dependencies against the Go vulnerability database with `govulncheck`.
-
-## Versioning
-
-Versions follow [Semantic Versioning](https://semver.org) from `v0.1.0`. While the major version is 0, a breaking change to commands or output is called out in the changelog below and in the release tag's message.
-
-## Changelog
-
-### Unreleased
-
-- `scan` indexes local photos and videos; `db info`, `db move`, `db forget root` and `db reset` manage the database.
