@@ -21,3 +21,14 @@ type RemoteItem struct {
 	TakenUTC time.Time // from the sidecar; zero when there is none
 	Size     int64     // of the media file; zero without one
 }
+
+// sharedOrigins are the members of googlePhotosOrigin that mark an item
+// someone else added.
+var sharedOrigins = map[string]bool{"fromSharedAlbum": true, "fromPartnerSharing": true}
+
+// Shared reports whether someone else added the item: it came from a shared
+// album or from partner sharing. An item of any other origin, or of none, is
+// not shared.
+func (r RemoteItem) Shared() bool {
+	return sharedOrigins[r.Origin]
+}

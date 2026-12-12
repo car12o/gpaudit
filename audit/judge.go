@@ -15,14 +15,19 @@ import (
 // judged as one item that carries every copy's name; a file without a capture
 // time is a copy of no other. Imported items with the same link are one item,
 // and so are items without a link that share title, capture times and size;
-// of these, the one with media metadata is kept.
+// of these, the one with media metadata is kept, with the first origin that
+// marks it as the user's own if any of them carries one, else with the first
+// origin that any carries.
 //
 // A local item is present when an imported item is a confirmed key match for
 // it and no other local item shares one of its key matches. Local items that
 // share key matches form a group, in which a member is present only when one
 // of its names belongs to no other member and is the title of one of the
 // group's imported items; every other member is ambiguous, and so is a lone
-// item whose key matches are all unconfirmed. An item with no key match is
+// item whose key matches are all unconfirmed. An item that these rules make
+// present is shared instead when someone else added, as [RemoteItem.Shared]
+// reports, every one of its confirmed key matches, or every one of its key
+// matches when none is confirmed. An item with no key match is
 // ambiguous when an imported item without a capture time from media has one
 // of its names and a sidecar time within CandidateWindow of its own, or when
 // it has no capture time and an imported item has one of its names; otherwise
@@ -47,11 +52,20 @@ func Judge(local []media.File, remote []RemoteItem, covered []period.Range) []Fi
 
 // localItem is one local file and its copies.
 type localItem struct {
-	meta      media.Metadata
-	names     []string // case-folded file names of the copies, each once
-	files     []int    // indices of the copies in the local files
-	matches   []int    // indices of its key matches in the imported items
-	confirmed bool     // one of its key matches is confirmed
+	meta       media.Metadata
+	names      []string // case-folded file names of the copies, each once
+	files      []int    // indices of the copies in the local files
+	matches    []int    // indices of its key matches in the imported items
+	confirming []int    // those of its key matches that are confirmed
+}
+
+// deciding returns the key matches that say who added the item: the confirmed
+// ones, or all of them when none is confirmed.
+func (it localItem) deciding() []int {
+	if len(it.confirming) > 0 {
+		return it.confirming
+	}
+	return it.matches
 }
 
 // judgment is the state of one run of Judge.
@@ -102,7 +116,9 @@ type remoteKey struct {
 
 // distinct returns the imported items with each item once: by link, or by
 // title, capture times and size when it has no link. The observation kept is
-// the first that carries media metadata, else the first.
+// the first that carries media metadata, else the first; its origin is the
+// first that marks the item as the user's own if an observation carries one,
+// else the first that any carries.
 func distinct(items []RemoteItem) []RemoteItem {
 	var kept []RemoteItem
 	at := make(map[remoteKey]int)
@@ -112,15 +128,29 @@ func distinct(items []RemoteItem) []RemoteItem {
 			k = remoteKey{title: it.Title, taken: it.Taken.Unix(), takenUTC: it.TakenUTC.Unix(), size: it.Size}
 		}
 		i, seen := at[k]
-		switch {
-		case !seen:
+		if !seen {
 			at[k] = len(kept)
 			kept = append(kept, it)
-		case kept[i].Kind == media.KindUnknown && it.Kind != media.KindUnknown:
+			continue
+		}
+		origin := kept[i].Origin
+		if outranks(it.Origin, origin) {
+			origin = it.Origin
+		}
+		if kept[i].Kind == media.KindUnknown && it.Kind != media.KindUnknown {
 			kept[i] = it
 		}
+		kept[i].Origin = origin
 	}
 	return kept
+}
+
+// outranks reports whether next, not kept, is the origin of an item seen
+// with both: any origin outranks none, and one that marks the item as the
+// user's own outranks one that marks it as someone else's, so that the order
+// of the two does not decide whose the item is.
+func outranks(next, kept string) bool {
+	return next != "" && (kept == "" || sharedOrigins[kept] && !sharedOrigins[next])
 }
 
 // titled indexes the imported items by their case-folded title.
@@ -160,7 +190,9 @@ func (j *judgment) match() {
 				continue
 			}
 			it.matches = append(it.matches, r)
-			it.confirmed = it.confirmed || c.confirmed(it.meta.Kind)
+			if c.confirmed(it.meta.Kind) {
+				it.confirming = append(it.confirming, r)
+			}
 		}
 	}
 }
@@ -213,14 +245,34 @@ func (j *judgment) decide(it int, group []int) (Verdict, Reason, []RemoteItem) {
 	case len(item.matches) == 0:
 		return j.unmatched(item)
 	case len(group) > 1 && j.toldApart(it, group):
-		return VerdictPresent, ReasonNamedInGroup, j.pick(item.matches)
+		return j.presentOrShared(ReasonNamedInGroup, item)
 	case len(group) > 1:
-		return VerdictAmbiguous, ReasonSharedMatch, j.pick(item.matches)
-	case item.confirmed:
-		return VerdictPresent, ReasonMatched, j.pick(item.matches)
+		return VerdictAmbiguous, ReasonUnnamedInGroup, j.pick(item.matches)
+	case len(item.confirming) > 0:
+		return j.presentOrShared(ReasonMatched, item)
 	default:
 		return VerdictAmbiguous, ReasonUnconfirmed, j.pick(item.matches)
 	}
+}
+
+// sharedReasons gives, for each rule that makes an item present, the rule by
+// which it is shared instead.
+var sharedReasons = map[Reason]Reason{
+	ReasonMatched:      ReasonAddedByOthers,
+	ReasonNamedInGroup: ReasonNamedAddedByOthers,
+}
+
+// presentOrShared returns the verdict of an item that the rule present makes
+// present, with its key matches as evidence: shared, by the rule that
+// sharedReasons gives for present, when someone else added every match that
+// [localItem.deciding] returns, and present otherwise. item must have a key
+// match.
+func (j *judgment) presentOrShared(present Reason, item localItem) (Verdict, Reason, []RemoteItem) {
+	matches := j.pick(item.matches)
+	if slices.ContainsFunc(item.deciding(), func(r int) bool { return !j.remote[r].Shared() }) {
+		return VerdictPresent, present, matches
+	}
+	return VerdictShared, sharedReasons[present], matches
 }
 
 // toldApart reports whether one of the names of the item it belongs to no

@@ -1,8 +1,9 @@
-present    2  ██████████  33.3%
-missing    1  █████       16.7%
-pending    1  █████       16.7%
-ambiguous  1  █████       16.7%
-undated    1  █████       16.7%
-total      6
+present    2  █████████  28.6%
+shared     1  ████       14.3%
+missing    1  ████       14.3%
+pending    1  ████       14.3%
+ambiguous  1  ████       14.3%
+undated    1  ████       14.3%
+total      7
 
 next: gpaudit list missing

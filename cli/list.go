@@ -20,10 +20,11 @@ type listFlags struct {
 
 func (a *app) listCommand() *cobra.Command {
 	var flags listFlags
+	short := "List the indexed photos and videos with a verdict: " + audit.VerdictNames()
 	cmd := &cobra.Command{
 		Use:   "list VERDICT",
-		Short: "List the indexed photos and videos with a verdict: present, missing, pending, ambiguous or undated",
-		Long: "List the indexed photos and videos with a verdict: present, missing, pending, ambiguous or undated.\n\n" +
+		Short: short,
+		Long: short + ".\n\n" +
 			"On a pipe, list prints one absolute path per line and nothing else; a path holding a control character is quoted.",
 		Args:              cobra.ExactArgs(1),
 		ValidArgsFunction: completeVerdicts,

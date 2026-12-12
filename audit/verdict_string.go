@@ -10,15 +10,16 @@ func _() {
 	var x [1]struct{}
 	_ = x[VerdictUnknown-0]
 	_ = x[VerdictPresent-1]
-	_ = x[VerdictMissing-2]
-	_ = x[VerdictPending-3]
-	_ = x[VerdictAmbiguous-4]
-	_ = x[VerdictUndated-5]
+	_ = x[VerdictShared-2]
+	_ = x[VerdictMissing-3]
+	_ = x[VerdictPending-4]
+	_ = x[VerdictAmbiguous-5]
+	_ = x[VerdictUndated-6]
 }
 
-const _Verdict_name = "unknownpresentmissingpendingambiguousundated"
+const _Verdict_name = "unknownpresentsharedmissingpendingambiguousundated"
 
-var _Verdict_index = [...]uint8{0, 7, 14, 21, 28, 37, 44}
+var _Verdict_index = [...]uint8{0, 7, 14, 20, 27, 34, 43, 50}
 
 func (i Verdict) String() string {
 	idx := int(i) - 0
@@ -34,19 +35,21 @@ func _() {
 	_ = x[ReasonUnknown-0]
 	_ = x[ReasonMatched-1]
 	_ = x[ReasonNamedInGroup-2]
-	_ = x[ReasonUnconfirmed-3]
-	_ = x[ReasonSharedMatch-4]
-	_ = x[ReasonTitleCandidate-5]
-	_ = x[ReasonUndatedTitle-6]
-	_ = x[ReasonUndated-7]
-	_ = x[ReasonNotFound-8]
-	_ = x[ReasonMonthNotCovered-9]
-	_ = x[ReasonNeighborNotCovered-10]
+	_ = x[ReasonAddedByOthers-3]
+	_ = x[ReasonNamedAddedByOthers-4]
+	_ = x[ReasonUnconfirmed-5]
+	_ = x[ReasonUnnamedInGroup-6]
+	_ = x[ReasonTitleCandidate-7]
+	_ = x[ReasonUndatedTitle-8]
+	_ = x[ReasonUndated-9]
+	_ = x[ReasonNotFound-10]
+	_ = x[ReasonMonthNotCovered-11]
+	_ = x[ReasonNeighborNotCovered-12]
 }
 
-const _Reason_name = "unknownan imported item matches itother files match the same imported items, and its name tells it apartan imported item matches it, but neither sub-seconds nor the item's title confirm the matchother files match the same imported items, and its name does not tell it apartan imported item with its name has no capture time from media, and its sidecar time is within 14 hours of the file'sit has no capture time, and an imported item has its nameit has no capture timeno imported item matches it, and its month is coveredno import covers its monthit lies within 24 hours of a month boundary, and no import covers the month across it"
+const _Reason_name = "unknownan imported item matches itother files match the same imported items, and its name tells it apartsomeone else added every imported item that is a confirmed match for itother files match the same imported items, its name tells it apart, and someone else added every item that is a confirmed match for itan imported item matches it, but neither sub-seconds nor the item's title confirm the matchother files match the same imported items, and its name does not tell it apartan imported item with its name has no capture time from media, and its sidecar time is within 14 hours of the file'sit has no capture time, and an imported item has its nameit has no capture timeno imported item matches it, and its month is coveredno import covers its monthit lies within 24 hours of a month boundary, and no import covers the month across it"
 
-var _Reason_index = [...]uint16{0, 7, 34, 104, 195, 273, 389, 446, 468, 521, 547, 632}
+var _Reason_index = [...]uint16{0, 7, 34, 104, 175, 309, 400, 478, 594, 651, 673, 726, 752, 837}
 
 func (i Reason) String() string {
 	idx := int(i) - 0

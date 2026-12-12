@@ -7,7 +7,7 @@ TAGS := integration
 
 .PHONY: check deps fmt generate vet lint test test-integration vuln
 
-check: vet lint test
+check: vet lint test-integration vuln
 
 deps:
 	go mod download

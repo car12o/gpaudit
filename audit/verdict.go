@@ -2,6 +2,7 @@ package audit
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/car12o/gpaudit/media"
 )
@@ -15,6 +16,7 @@ type Verdict int
 const (
 	VerdictUnknown   Verdict = iota // unknown
 	VerdictPresent                  // present
+	VerdictShared                   // shared
 	VerdictMissing                  // missing
 	VerdictPending                  // pending
 	VerdictAmbiguous                // ambiguous
@@ -22,7 +24,7 @@ const (
 )
 
 // Verdicts lists every valid verdict, in the order reports show them.
-var Verdicts = []Verdict{VerdictPresent, VerdictMissing, VerdictPending, VerdictAmbiguous, VerdictUndated}
+var Verdicts = []Verdict{VerdictPresent, VerdictShared, VerdictMissing, VerdictPending, VerdictAmbiguous, VerdictUndated}
 
 // ParseVerdict returns the verdict whose String is s.
 func ParseVerdict(s string) (Verdict, error) {
@@ -31,7 +33,18 @@ func ParseVerdict(s string) (Verdict, error) {
 			return v, nil
 		}
 	}
-	return VerdictUnknown, fmt.Errorf("%q is not a verdict: use present, missing, pending, ambiguous or undated", s)
+	return VerdictUnknown, fmt.Errorf("%q is not a verdict: use %s", s, VerdictNames())
+}
+
+// VerdictNames returns the names of Verdicts as a phrase, in their order:
+// "present, shared, missing, pending, ambiguous or undated".
+func VerdictNames() string {
+	names := make([]string, len(Verdicts))
+	for i, v := range Verdicts {
+		names[i] = v.String()
+	}
+	last := len(names) - 1
+	return strings.Join(names[:last], ", ") + " or " + names[last]
 }
 
 // Reason names the rule that decided a verdict, one value per rule. The zero
@@ -43,8 +56,10 @@ const (
 	ReasonUnknown            Reason = iota // unknown
 	ReasonMatched                          // an imported item matches it
 	ReasonNamedInGroup                     // other files match the same imported items, and its name tells it apart
+	ReasonAddedByOthers                    // someone else added every imported item that is a confirmed match for it
+	ReasonNamedAddedByOthers               // other files match the same imported items, its name tells it apart, and someone else added every item that is a confirmed match for it
 	ReasonUnconfirmed                      // an imported item matches it, but neither sub-seconds nor the item's title confirm the match
-	ReasonSharedMatch                      // other files match the same imported items, and its name does not tell it apart
+	ReasonUnnamedInGroup                   // other files match the same imported items, and its name does not tell it apart
 	ReasonTitleCandidate                   // an imported item with its name has no capture time from media, and its sidecar time is within 14 hours of the file's
 	ReasonUndatedTitle                     // it has no capture time, and an imported item has its name
 	ReasonUndated                          // it has no capture time
@@ -58,7 +73,7 @@ type Finding struct {
 	File    media.File
 	Verdict Verdict
 	Reason  Reason
-	Remote  []RemoteItem // matches for VerdictPresent, candidates for VerdictAmbiguous
+	Remote  []RemoteItem // matches for VerdictPresent and VerdictShared, candidates for VerdictAmbiguous
 
 	names []string // case-folded file names of File and its copies, which Judge compared titles with
 }

@@ -4,7 +4,7 @@
 
 Google Photos' Storage saver re-encodes every upload, so a local file and its stored copy share neither bytes, size nor hash. Since 31 March 2025 the Google Photos Library API only returns media an app uploaded itself, so a library can no longer be listed through it. What remains is to compare local files against Google Takeout exports by the capture metadata embedded in each file, which needs an index of the local files that survives between exports.
 
-gpaudit keeps that index, imports Takeout exports one batch of months at a time, and remembers which months each export covers. It then gives every indexed file a verdict: *present* in Google Photos, *missing* from it, *pending* an export of its month, *ambiguous*, or *undated*. The missing files are the ones to upload.
+gpaudit keeps that index, imports Takeout exports one batch of months at a time, and remembers which months each export covers. It then gives every indexed file a verdict: *present* in Google Photos, *shared* when it is there only as an item someone else added, *missing* from it, *pending* an export of its month, *ambiguous*, or *undated*. The missing files are the ones to upload.
 
 ## Prerequisites
 
@@ -100,6 +100,7 @@ Verdicts are worked out each time a command needs them, from the index and the i
 ```console
 $ gpaudit status
 present    2  ██████████  33.3%
+shared     0               0.0%
 missing    1  █████       16.7%
 pending    2  ██████████  33.3%
 ambiguous  0               0.0%
@@ -113,9 +114,9 @@ next: gpaudit list missing
 
 ```console
 $ gpaudit status --by root
-ROOT                       PRESENT  MISSING  PENDING  AMBIGUOUS  UNDATED  TOTAL
-/home/you/Pictures/Camera        0        0        2          0        0      2
-/home/you/Pictures/Phone         2        1        0          0        1      4
+ROOT                       PRESENT  SHARED  MISSING  PENDING  AMBIGUOUS  UNDATED  TOTAL
+/home/you/Pictures/Camera        0       0        0        2          0        0      2
+/home/you/Pictures/Phone         2       0        1        0          0        1      4
 ```
 
 `gpaudit plan` lists the months that pending files wait for, so you know which exports to make next:
@@ -165,24 +166,26 @@ Matched by:
     passed: kind, capture time, sub-second, camera, aspect ratio, title; skipped: duration
 ```
 
-For a file that no item matches, `show` lists instead the imported items that share its capture time or name, with the checks each failed, or says that there are none.
+Each item carries its origin as the export records it, here `mobileUpload`; an item that someone else added says so, as in `fromSharedAlbum, added by someone else`. For a file that no item matches, `show` lists instead the imported items that share its capture time or name, with the checks each failed, or says that there are none.
 
 ### Verdicts
 
-- **present**: an imported item matches the file. A match has the same kind and capture time, sub-seconds equal when both sides have one, video durations at most 0.1 s apart, and photo make and model equal and aspect ratios at most 1 % apart where both sides have them; pixel sizes are not compared, because Storage saver resizes photos above 16 MP. A photo matched without a sub-second on both sides counts only when the item's title is the file name.
+- **present**: an imported item that you added matches the file. A match has the same kind and capture time, sub-seconds equal when both sides have one, video durations at most 0.1 s apart, and photo make and model equal and aspect ratios at most 1 % apart where both sides have them; pixel sizes are not compared, because Storage saver resizes photos above 16 MP. A photo matched without a sub-second on both sides counts only when the item's title is the file name.
+- **shared**: the file would be present, but someone else added every item whose match counts. Google Photos holds the file, but not as an upload of yours: nothing is missing, and whether to upload it yourself as well is up to you. An item was added by someone else when its origin is `fromSharedAlbum` or `fromPartnerSharing`; an item of any other origin is taken as yours.
 - **missing**: no imported item matches the file, and an import covers its month, and the neighboring month too when the file was captured less than 24 hours from the boundary between them. Upload it.
 - **pending**: no import covers the file's month yet. A file captured less than 24 hours from a month boundary waits for both months, because Google Photos may show it in either.
 - **ambiguous**: the evidence does not settle it; check the file with `show`. This happens when several local files match the same item and their names do not tell them apart, when a photo's match is confirmed by neither sub-seconds nor title, when an imported item of the same name has no capture time from its media and a sidecar time within 14 hours of the file's, and when a file without a capture time shares its name with an imported item.
 - **undated**: the file has no capture time, so no export can cover it. Check it by hand.
 
-Copies of a file, files that share kind, capture time, sub-second and size, get one verdict; files without a capture time are never taken for copies. An item seen in two imports is counted once.
+Copies of a file, files that share kind, capture time, sub-second and size, get one verdict; files without a capture time are never taken for copies. An item seen in two imports is counted once; when the two disagree on who added it, it is taken as yours.
 
 ### Limits
 
 - **Coverage is a claim.** An export that lacks some items of a month it covers, such as one with a part missing, turns their local files into false *missing*: the cost is a duplicate upload. `import` refuses an export that shows a lost part unless `--incomplete` is given, and `db info` keeps those counts.
 - **Present is a snapshot.** It says that the item was in Google Photos when the export was made.
 - **Same-second files.** Files captured in the same second are told apart by sub-second, else by name. When neither tells them apart, they are ambiguous rather than present.
-- **Shared-album items count.** An item that someone else shared into an album of yours is in your library, and matches like any other; `show` prints each item's origin, such as `fromSharedAlbum` or `mobileUpload`.
+- **Who added an item is what the export says.** *Shared* rests on the origin in each item's sidecar. An item without one, such as a media file imported without its sidecar, is taken as yours when present and shared are told apart; it does not make a match count.
+- **A renamed upload can read as shared.** A photo of yours that Google Photos holds under another name, without sub-seconds, does not count as a match. When someone else's copy bears the file's name, the file is *shared*; `show` lists both items.
 
 ## Audit in batches
 

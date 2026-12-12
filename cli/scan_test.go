@@ -193,7 +193,7 @@ func TestScan_printsErrorsSafely(t *testing.T) {
 	hidden := filepath.Join(dir, "x\x1b[2Jy")
 	const unreadable, readable = 0o000, 0o700
 	require.NoError(t, os.Mkdir(hidden, unreadable))
-	t.Cleanup(func() { assert.NoError(t, os.Chmod(hidden, readable)) })
+	t.Cleanup(func() { assert.NoError(t, os.Chmod(hidden, readable)) }) //nolint:gosec // G302: a directory needs its execute bit
 
 	g := newGpaudit(t)
 	g.terminal = true

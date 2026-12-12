@@ -18,9 +18,11 @@ type audited struct {
 }
 
 // newAudited scans two roots and imports an export covering June 2021 that
-// holds match.jpg and twin1.jpg. The files judge as:
+// holds match.jpg, twin1.jpg and, from a shared album, friend.jpg. The files
+// judge as:
 //
 //	A/match.jpg   present: the export holds it
+//	A/friend.jpg  shared: the export holds it, and someone else added it
 //	A/lost.jpg    missing: June is covered and the export lacks it
 //	A/later.jpg   pending: July is not covered
 //	A/clip.mp4    undated
@@ -30,12 +32,13 @@ func newAudited(t *testing.T) audited {
 	t.Helper()
 	dir := tree(t)
 	for name, content := range map[string]string{
-		"A/match.jpg": "2021-06-01T12:00:00",
-		"A/lost.jpg":  "2021-06-02T12:00:00",
-		"A/later.jpg": "2021-07-15T12:00:00",
-		"A/clip.mp4":  "x",
-		"B/twin1.jpg": "2021-06-03T12:00:00",
-		"B/twin2.jpg": "2021-06-03T12:00:00 ",
+		"A/match.jpg":  "2021-06-01T12:00:00",
+		"A/friend.jpg": "2021-06-04T12:00:00",
+		"A/lost.jpg":   "2021-06-02T12:00:00",
+		"A/later.jpg":  "2021-07-15T12:00:00",
+		"A/clip.mp4":   "x",
+		"B/twin1.jpg":  "2021-06-03T12:00:00",
+		"B/twin2.jpg":  "2021-06-03T12:00:00 ",
 	} {
 		path := filepath.Join(dir, name)
 		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
@@ -44,6 +47,7 @@ func newAudited(t *testing.T) audited {
 	export := takeoutTree(t,
 		"match.jpg=2021-06-01T12:00:00", "match.jpg.json",
 		"twin1.jpg=2021-06-03T12:00:00", "twin1.jpg.json",
+		"friend.jpg=2021-06-04T12:00:00", "friend.jpg.json="+sidecarFrom("friend.jpg", "fromSharedAlbum"),
 	)
 	g := newGpaudit(t)
 	_, _, err := g.run("scan", filepath.Join(dir, "A"), filepath.Join(dir, "B"))
@@ -109,4 +113,17 @@ func TestStatus_hint(t *testing.T) {
 	stdout, _, err := g.run("status")
 	require.NoError(t, err)
 	assert.Contains(t, stdout, "next: gpaudit plan\n", "pending files need an export")
+
+	export := takeoutTree(t, "a.jpg", "a.jpg.json="+sidecarFrom("a.jpg", "fromPartnerSharing"))
+	_, _, err = g.run("import", export, "--covers", "2021-06")
+	require.NoError(t, err)
+	stdout, _, err = g.run("status")
+	require.NoError(t, err)
+	assert.Contains(t, stdout, "next: gpaudit list shared\n", "shared files are what is left to look at")
+
+	_, _, err = g.run("scan", datedTree(t, map[string]string{"later.jpg": "2021-07-15T12:00:00"}))
+	require.NoError(t, err)
+	stdout, _, err = g.run("status")
+	require.NoError(t, err)
+	assert.Contains(t, stdout, "next: gpaudit plan\n", "a pending file comes before shared ones")
 }

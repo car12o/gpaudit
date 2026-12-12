@@ -32,13 +32,19 @@ func takeoutTree(t *testing.T, files ...string) string {
 		if !given {
 			content = "x"
 			if media, ok := strings.CutSuffix(filepath.Base(name), ".json"); ok {
-				content = fmt.Sprintf(`{"title": %q, "photoTakenTime": {"timestamp": "%d"}, "url": "https://photos.google.com/photo/%s",
-					"googlePhotosOrigin": {"mobileUpload": {}}}`, media, sidecarTime, media)
+				content = sidecarFrom(media, "mobileUpload")
 			}
 		}
 		require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
 	}
 	return dir
+}
+
+// sidecarFrom returns the sidecar of the item titled title that arrived in
+// Google Photos by origin, a member name of googlePhotosOrigin.
+func sidecarFrom(title, origin string) string {
+	return fmt.Sprintf(`{"title": %q, "photoTakenTime": {"timestamp": "%d"}, "url": "https://photos.google.com/photo/%s",
+		"googlePhotosOrigin": {%q: {}}}`, title, sidecarTime, title, origin)
 }
 
 // imports returns the recorded imports and their items.

@@ -11,14 +11,15 @@ import (
 // verdictRoles is how each verdict looks.
 var verdictRoles = map[audit.Verdict]Role{
 	audit.VerdictPresent:   Good,
+	audit.VerdictShared:    Note,
 	audit.VerdictMissing:   Bad,
 	audit.VerdictPending:   Info,
 	audit.VerdictAmbiguous: Warn,
 	audit.VerdictUndated:   Muted,
 }
 
-// VerdictRole returns how text about verdict v looks: present good, missing
-// bad, ambiguous warn, pending info and undated muted.
+// VerdictRole returns how text about verdict v looks: present good, shared
+// note, missing bad, ambiguous warn, pending info and undated muted.
 func VerdictRole(v audit.Verdict) Role {
 	return verdictRoles[v]
 }

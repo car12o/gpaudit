@@ -38,8 +38,8 @@ func (a *app) statusCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "status",
 		Short: "Count the indexed photos and videos by verdict",
-		Long: "Count the indexed photos and videos by verdict: present in Google Photos, missing from it, " +
-			"pending an import that covers their month, ambiguous, or undated.",
+		Long: "Count the indexed photos and videos by verdict: present in Google Photos, shared (there only as " +
+			"items someone else added), missing from it, pending an import that covers their month, ambiguous, or undated.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return a.status(cmd.Context(), by)
@@ -91,7 +91,7 @@ func (a *app) printTotals(files []judged) {
 }
 
 // nextDrilldown returns the command that shows what most needs attention, or
-// "" when every file is present.
+// "" when every file is present. Shared files come last: nothing is wrong with them.
 func nextDrilldown(counts tally) string {
 	switch {
 	case counts[audit.VerdictMissing] > 0:
@@ -102,6 +102,8 @@ func nextDrilldown(counts tally) string {
 		return "gpaudit list ambiguous"
 	case counts[audit.VerdictUndated] > 0:
 		return "gpaudit list undated"
+	case counts[audit.VerdictShared] > 0:
+		return "gpaudit list shared"
 	default:
 		return ""
 	}

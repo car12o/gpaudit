@@ -17,7 +17,7 @@ func stuckExiftool(t *testing.T) {
 	t.Helper()
 	dir := t.TempDir()
 	const executable = 0o700
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "exiftool"), []byte("#!/bin/sh\nexec sleep 60\n"), executable))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "exiftool"), []byte("#!/bin/sh\nexec sleep 60\n"), executable)) //nolint:gosec // G306: the fake exiftool must be executable
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 

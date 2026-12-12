@@ -41,12 +41,12 @@ func (a *app) show(ctx context.Context, file string) error {
 	f := res.files[i]
 	a.printFile(f)
 	switch {
-	case len(f.Remote) > 0 && f.Verdict == audit.VerdictPresent:
-		a.printItems("Matched by:", f.Finding, f.Remote, res.sources)
-	case len(f.Remote) > 0:
+	case len(f.Remote) == 0:
+		a.printNearMisses(f.Finding, res)
+	case f.Verdict == audit.VerdictAmbiguous:
 		a.printItems("Candidates:", f.Finding, f.Remote, res.sources)
 	default:
-		a.printNearMisses(f.Finding, res)
+		a.printItems("Matched by:", f.Finding, f.Remote, res.sources)
 	}
 	return nil
 }
@@ -126,9 +126,12 @@ func (a *app) printItems(title string, f audit.Finding, items []audit.RemoteItem
 	}
 }
 
-// originText says how an item arrived in Google Photos, or why that is not known.
+// originText says how an item arrived in Google Photos, and that someone else
+// added it when that is so, or why its origin is not known.
 func originText(r audit.RemoteItem) string {
 	switch {
+	case r.Shared():
+		return render.Inline(r.Origin) + ", added by someone else"
 	case r.Origin != "":
 		return render.Inline(r.Origin)
 	case r.URL != "" || !r.TakenUTC.IsZero():
