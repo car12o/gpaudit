@@ -52,8 +52,8 @@ func TestDBMove(t *testing.T) {
 		require.NoError(t, err)
 		const readOnly, writable = 0o500, 0o700
 		require.NoError(t, os.MkdirAll(g.configDir, writable))
-		require.NoError(t, os.Chmod(g.configDir, readOnly))
-		t.Cleanup(func() { assert.NoError(t, os.Chmod(g.configDir, writable)) })
+		require.NoError(t, os.Chmod(g.configDir, readOnly))                      //nolint:gosec // G302: a directory needs its execute bit
+		t.Cleanup(func() { assert.NoError(t, os.Chmod(g.configDir, writable)) }) //nolint:gosec // G302: a directory needs its execute bit
 		target := filepath.Join(t.TempDir(), "moved.db")
 
 		_, _, err = g.run("db", "move", target)

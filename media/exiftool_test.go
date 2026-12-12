@@ -52,7 +52,7 @@ echo 'Error: oops' >&2
 exit %[5]d
 `, calls, version, stdin, out, code)
 	const executable = 0o700
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "exiftool"), []byte(script), executable))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "exiftool"), []byte(script), executable)) //nolint:gosec // G306: the fake exiftool must be executable
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	return calls, stdin
 }

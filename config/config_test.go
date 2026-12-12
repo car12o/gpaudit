@@ -165,8 +165,8 @@ func TestConfig_SaveDB(t *testing.T) {
 		}
 		dir := filepath.Dir(configFile)
 		const readOnly, writable = 0o500, 0o700
-		require.NoError(t, os.Chmod(dir, readOnly))
-		t.Cleanup(func() { assert.NoError(t, os.Chmod(dir, writable)) })
+		require.NoError(t, os.Chmod(dir, readOnly))                      //nolint:gosec // G302: a directory needs its execute bit
+		t.Cleanup(func() { assert.NoError(t, os.Chmod(dir, writable)) }) //nolint:gosec // G302: a directory needs its execute bit
 
 		require.Error(t, cfg.SaveDB("/second/gpaudit.db"))
 		b, err := os.ReadFile(filepath.Clean(configFile))
